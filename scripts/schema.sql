@@ -39,3 +39,4 @@ CREATE TABLE IF NOT EXISTS visits (
 CREATE TABLE IF NOT EXISTS request_limits (
   bucket text PRIMARY KEY, since timestamptz NOT NULL DEFAULT now(), hits int NOT NULL DEFAULT 1
 );
+CREATE SEQUENCE IF NOT EXISTS model_call_count;

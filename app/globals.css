@@ -1,13 +1,19 @@
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
   background: #f4f8f6;
   color: #143e3e;
-  font: 1rem/1.55 system-ui, sans-serif;
+  font:
+    1rem/1.55 system-ui,
+    sans-serif;
 }
 
-header, .brand, button {
+header,
+.brand,
+button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -20,13 +26,42 @@ header {
   font-size: 0.92rem;
 }
 
-a { color: inherit; text-underline-offset: 4px; font-weight: 600; }
-.brand { font-size: 1.4rem; letter-spacing: -0.05em; text-decoration: none; }
-main { width: min(90%, 42rem); margin: clamp(3rem, 11vh, 8rem) auto; }
-p { color: #456160; margin: 0.75rem 0 1.75rem; }
-.eyebrow { color: #127360; font-size: 0.75rem; letter-spacing: 0.13em; font-weight: 700; text-transform: uppercase; margin-bottom: 1rem; }
-h1 { font-size: clamp(2.2rem, 7vw, 4.3rem); letter-spacing: -0.06em; line-height: 1.1; margin: 0; }
-.support { width: min(94%, 46rem); margin:clamp(1rem,5vh,4rem) auto; }
+a {
+  color: inherit;
+  text-underline-offset: 4px;
+  font-weight: 600;
+}
+.brand {
+  font-size: 1.4rem;
+  letter-spacing: -0.05em;
+  text-decoration: none;
+}
+main {
+  width: min(90%, 42rem);
+  margin: clamp(3rem, 11vh, 8rem) auto;
+}
+p {
+  color: #456160;
+  margin: 0.75rem 0 1.75rem;
+}
+.eyebrow {
+  color: #127360;
+  font-size: 0.75rem;
+  letter-spacing: 0.13em;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+}
+h1 {
+  font-size: clamp(2.2rem, 7vw, 4.3rem);
+  letter-spacing: -0.06em;
+  line-height: 1.1;
+  margin: 0;
+}
+.support {
+  width: min(94%, 46rem);
+  margin: clamp(1rem, 5vh, 4rem) auto;
+}
 button {
   border-radius: 0.9rem;
   border: 1px solid #d5e3df;
@@ -38,6 +73,13 @@ button {
   background: white;
   cursor: pointer;
 }
-button:hover { border-color: #137263; }
-button[aria-pressed="true"] { background: #134c48; color: white; }
-button:disabled { cursor: progress; }
+button:hover {
+  border-color: #137263;
+}
+button[aria-pressed="true"] {
+  background: #134c48;
+  color: white;
+}
+button:disabled {
+  cursor: progress;
+}

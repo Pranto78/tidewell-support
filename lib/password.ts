@@ -3,8 +3,9 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 // Node's asynchronous scrypt, using OWASP's 32 MiB configuration.
 function derive(password: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
-      (error, key) => error ? reject(error) : resolve(key));
+    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, key) =>
+      error ? reject(error) : resolve(key),
+    );
   });
 }
 

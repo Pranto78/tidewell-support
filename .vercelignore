@@ -1,0 +1,7 @@
+tidewell-data-pack
+.env*
+.git
+*.pdf
+*.tsbuildinfo
+evals
+scripts

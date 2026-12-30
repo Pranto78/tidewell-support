@@ -1,36 +1,144 @@
-.dashboard {width:min(94%,70rem); margin:clamp(1.5rem,5vh,4rem) auto; overflow-wrap:anywhere;}
-.dashboard h1 {font-size:clamp(2rem,5vw,3.4rem);}
-.dashboard h2 {font-size:1.15rem; margin:0 0 12px;}
-.head,.head form,.dashboard nav {display:flex; align-items:center; flex-wrap:wrap; gap:14px;}
-.head {justify-content:space-between;}
-.head p {margin:0 0 8px;}
-.head form {font-size:.85rem; color:#456160;}
-.head button {padding:8px 14px;}
-.dashboard nav {margin:24px 0 15px; gap:6px;}
-.dashboard a {text-decoration:none; font-weight:550;}
-.dashboard nav a {padding:9px 14px; border-radius:10px; font-size:.9rem;}
-.dashboard nav b {margin-left:5px;}
-.dashboard nav a:hover,.grid a:hover {background:#e7f0ec;}
-.dashboard nav a[aria-current] {background:#135448; color:white;}
-.refresh {margin-left:auto;}
-.grid,.empty {border:1px solid #d6e4df; background:white; border-radius:18px; overflow:hidden;}
-.empty {padding:76px 20px; text-align:center;}
-.grid {display:grid; grid-template-columns: minmax(225px,31%) 1fr;}
-.grid aside,.grid section {max-height:63vh; overflow-y:auto;}
-.grid aside {border-right:1px solid #d6e4df;}
-.grid a {display:grid; gap:4px; padding:16px 20px; border-bottom:1px solid #e3edea;}
-.grid a[aria-current] {background:#ddf4ec; box-shadow:inset 4px 0 #178268;}
-.grid span {font-weight:400; color:#456160; font-size:.88rem;}
-.grid small {color:#536d69; font-size:.75rem;}
-.grid section {padding:24px;}
-.grid article {border-top:1px solid #e3edea; padding:14px 0; font-size:.94rem;}
-.grid p {white-space:pre-wrap; margin:5px 0;}
-.info {background:#eaf6f1; border-radius:14px; padding:16px; margin-bottom:20px; font-size:.93rem;}
-@media(max-width:680px){
- .grid {display:block;}
- .grid aside {max-height:22vh; border-bottom:1px solid #bed4ce;}
- .dashboard nav a {font-size:.78rem; padding:8px 6px;}
- .dashboard nav {gap:3px;}
- .head form span {display:none;}
- .grid section {padding:16px; max-height:none;}
+.dashboard {
+  width: min(94%, 70rem);
+  margin: clamp(1.5rem, 5vh, 4rem) auto;
+  overflow-wrap: anywhere;
+}
+.dashboard h1 {
+  font-size: clamp(2rem, 5vw, 3.4rem);
+}
+.dashboard h2 {
+  font-size: 1.15rem;
+  margin: 0 0 12px;
+}
+.head,
+.head form,
+.dashboard nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.head {
+  justify-content: space-between;
+}
+.head p {
+  margin: 0 0 8px;
+}
+.head form {
+  font-size: 0.85rem;
+  color: #456160;
+}
+.head button {
+  padding: 8px 14px;
+}
+.dashboard nav {
+  margin: 24px 0 15px;
+  gap: 6px;
+}
+.dashboard a {
+  text-decoration: none;
+  font-weight: 550;
+}
+.dashboard nav a {
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+.dashboard nav b {
+  margin-left: 5px;
+}
+.dashboard nav a:hover,
+.grid a:hover {
+  background: #e7f0ec;
+}
+.dashboard nav a[aria-current] {
+  background: #135448;
+  color: white;
+}
+.refresh {
+  margin-left: auto;
+}
+.grid,
+.empty {
+  border: 1px solid #d6e4df;
+  background: white;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.empty {
+  padding: 76px 20px;
+  text-align: center;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(225px, 31%) 1fr;
+}
+.grid aside,
+.grid section {
+  max-height: 63vh;
+  overflow-y: auto;
+}
+.grid aside {
+  border-right: 1px solid #d6e4df;
+}
+.grid a {
+  display: grid;
+  gap: 4px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e3edea;
+}
+.grid a[aria-current] {
+  background: #ddf4ec;
+  box-shadow: inset 4px 0 #178268;
+}
+.grid span {
+  font-weight: 400;
+  color: #456160;
+  font-size: 0.88rem;
+}
+.grid small {
+  color: #536d69;
+  font-size: 0.75rem;
+}
+.grid section {
+  padding: 24px;
+}
+.grid article {
+  border-top: 1px solid #e3edea;
+  padding: 14px 0;
+  font-size: 0.94rem;
+}
+.grid p {
+  white-space: pre-wrap;
+  margin: 5px 0;
+}
+.info {
+  background: #eaf6f1;
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 20px;
+  font-size: 0.93rem;
+}
+@media (max-width: 680px) {
+  .grid {
+    display: block;
+  }
+  .grid aside {
+    max-height: 22vh;
+    border-bottom: 1px solid #bed4ce;
+  }
+  .dashboard nav a {
+    font-size: 0.78rem;
+    padding: 8px 6px;
+  }
+  .dashboard nav {
+    gap: 3px;
+  }
+  .head form span {
+    display: none;
+  }
+  .grid section {
+    padding: 16px;
+    max-height: none;
+  }
 }

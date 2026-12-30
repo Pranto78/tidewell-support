@@ -5,7 +5,11 @@ import { matchesPassword } from "./password";
 const secure = process.env.NODE_ENV === "production";
 export const cookieName = secure ? "__Host-tidewell-staff" : "tidewell-staff";
 export const cookieOptions = {
-  path: "/", httpOnly: true, secure, sameSite: "strict", maxAge: 8 * 60 * 60,
+  path: "/",
+  httpOnly: true,
+  secure,
+  sameSite: "strict",
+  maxAge: 8 * 60 * 60,
 } as const;
 
 function digest(token: string) {
@@ -17,7 +21,9 @@ function digest(token: string) {
 export async function signIn(email: string, password: string) {
   // One shared budget for the single account, enforced across server instances.
   // Reserve before hashing so simultaneous requests cannot bypass the limit.
-  const { rows: [user] } = await db().query(
+  const {
+    rows: [user],
+  } = await db().query(
     `UPDATE staff_users SET
        attempts = CASE WHEN window_start <= now() - interval '1 minute' THEN 1 ELSE attempts + 1 END,
        window_start = CASE WHEN window_start <= now() - interval '1 minute' THEN now() ELSE window_start END
