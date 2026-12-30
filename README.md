@@ -32,7 +32,11 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 ## Try the workflow
 
+- Start a new chat for each scenario. Keep follow-up questions in the same chat. Open the staff dashboard in another tab to check what the assistant actually saved.
 - Start with “Hi”, then ask “What types of products are there?” and “What about brands?” Check that the assistant explains the repair service without creating a handoff.
+- Ask “How much is a visit in Pinecrest?” followed by “And Eastgate?” The diagnostic fee stays at $79. Travel changes from $25 to no charge.
+- Ask “What do I need to make a booking?” The assistant should explain the required details. Then ask “Can you guarantee exactly 9:15 tomorrow?” It should explain visit windows. Neither question should open the form.
+- Ask “What is your refund policy?” Check for the 14-day rule and no handoff. Then ask “Please return the $40 I paid for the repair.” Check **Handoffs** for refund review. There should be no new booking or promise of a refund.
 - Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. A name, email or browser cookie never replaces the ID and last four phone digits. If an order has no phone, ask the office for help. A pending ID expires after five minutes. On reopening a chat, tracking results are hidden.
 - Choose **Book a repair**, fill in the form and click **Review my visit**. Check the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should show an error beside the visit window and offer other times. The confirmation gives an order ID such as TW-2001. Start a new chat, choose **Order status** and enter that ID with the last four phone digits to track it. Choosing **Other** and typing a neighbourhood outside the service area should also show an error.
 - After tracking a scheduled visit in the browser that booked it, choose **Change my visit**. Pick a different date or time, click **Review new time**, then **Confirm new time**. The original place stays reserved until confirmation. The order ID stays the same. After two changes, contact the office.
@@ -52,13 +56,13 @@ The assistant retries a rejected or rate-limited saved key once with the environ
 | --- | --- |
 | `npm test` | Offline API, retrieval, conversation, booking, safety and authentication tests |
 | `npm run check:data` | Local CSV totals and status normalization |
-| `npm run evals` | 23 scripted conversations plus separate checks for simultaneous bookings, tracking, rescheduling, cancellation, browser privacy and staff replies |
+| `npm run evals` | 20 core conversations, 16 additional regression cases and separate checks for simultaneous bookings, tracking, rescheduling, cancellation, browser privacy and staff replies |
 | `npm run evals -- 4` | One scenario by number |
 | `npm run lint` and `npm run build` | Lint, type checks and production build |
 
 The evaluation runner checks the connected database name, imports the supplied fixtures, calls the same server function used by chat, checks replies and database effects, and removes its own chats. It needs a working Groq key. It exits unsuccessfully if a check fails. Test cases and expectations are in [evals/run.ts](evals/run.ts).
 
-The latest run passed **23/23** plus the separate checks. Four turns used Groq. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
+Cases 1–20 form the assignment suite. Cases 21–36 check additional wording, privacy and follow-ups. The runner prints both groups and a combined pass rate. Separate database checks must also pass. A model failure counts as a failed case even if the chat offers working fallback buttons. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
 
 ## Deploy
 

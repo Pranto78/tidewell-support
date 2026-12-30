@@ -1,6 +1,15 @@
 import { randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { applianceQuestion, menu, repairQuestion, saysNo, saysYes, simpleChecks, withKind } from "./choices";
+import {
+  applianceQuestion,
+  buttons,
+  menu,
+  repairQuestion,
+  saysNo,
+  saysYes,
+  simpleChecks,
+  withKind,
+} from "./choices";
 import { quickAnswer, visitPrice } from "./knowledge";
 import { browserHash, type Message } from "./chats";
 import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } from "./booking";
@@ -50,7 +59,49 @@ const office = "(555) 010-0100";
 const contactPattern = /(?:\+?\d[\s().-]*){10,15}/;
 const safety = "operations/emergency-and-safety.md";
 
-export function immediate(text: string): Result | undefined {
+// A request for money back takes priority over the amount, order ID or appliance in the message.
+function wantsRefund(text: string, previous?: string) {
+  if (quickAnswer(text)?.source === "policies/refund-policy.md") return false;
+  if (
+    /\b(?:refund\w*|reimburs\w*|pay me back|money back|chargeback|charged twice|double[- ]charged)\b/i.test(
+      text,
+    )
+  )
+    return true;
+  const payment = /\$\s*\d|\b(?:dollars?|bucks|money|paid|payments?|charged?|fees?|deposit|cash|funds?)\b/i;
+  if (payment.test(text) && /\b(?:reverse|reversal|repay|credit me|credit my card)\b/i.test(text))
+    return true;
+  if (
+    /\breturn (?:me )?(?:(?:my|the|that|our) )?(?:\$\s*\d|\d+ (?:dollars|bucks)|money|funds|payment|deposit|what I paid)/i.test(
+      text,
+    )
+  )
+    return true;
+  if (
+    /(?:\$\s*\d+(?:\.\d\d?)?|\b(?:dollars?|bucks|payment|fees?|deposit|cash|funds|I paid)) (?:right )?back\b|back (?:on|to|onto) my (?:card|account)\b|\b(?:get|want|give me|have) (?:my )?\d+ back\b/i.test(
+      text,
+    )
+  )
+    return true;
+  return (
+    (payment.test(text) || payment.test(previous ?? "")) &&
+    /\b(?:get|have|want|give me) (?:it|that) back\b/i.test(text)
+  );
+}
+
+const refundReview = {
+  reply: "The office will check your payment and eligibility. A manager reviews amounts above $150.",
+  reason: "Refund review · Marta",
+};
+
+export function immediate(text: string, previous?: string): Result | undefined {
+  const urgent = emergency(text);
+  if (wantsRefund(text, previous)) return urgent ? { ...urgent, reason: refundReview.reason } : refundReview;
+  if (urgent) return { ...urgent, reason: urgent.reason ?? escalation(text)?.reason };
+  return escalation(text);
+}
+
+function emergency(text: string): Result | undefined {
   if (/smell.*gas|gas.*(?:smell|leak|odou?r)|leak.*gas/i.test(text))
     return {
       reply:
@@ -69,20 +120,21 @@ export function immediate(text: string): Result | undefined {
         "If there’s a fire, leave and call 911. Otherwise, if safe, unplug the appliance or turn it off at the breaker. Don’t use it. Once safe, you can request a repair.",
       source: safety,
     };
+  if (/water (leak|pour)|leak(?:s|ing)? water|flooding/i.test(text))
+    return {
+      reply:
+        "Turn off the water supply valve to the appliance. Unplug it only if you can safely reach the plug. Once safe, I can help book a visit.",
+      source: safety,
+    };
+}
+
+function escalation(text: string): Result | undefined {
   if (
     /injur|damag(?:ed|e) (?:to )?(?:our|my|the)|broke my|lawyer|legal action|sue you|\b(?:the press|news media|journalist)\b|complain|technician.*(?:rude|floor|scratch|behavio)|terrible service/i.test(
       text,
     )
   )
     return { reply: "I’m sorry this happened.", reason: "Complaint or damage" };
-  if (
-    /\brefund|money back/i.test(text) &&
-    !/^(?:(?:what(?:['’]s| is)?|explain|tell me about) )?(?:the |your )?refund policy[?!. ]*$/i.test(text)
-  )
-    return {
-      reply: "I can’t promise a refund. A manager reviews amounts above $150.",
-      reason: "Refund review · Marta",
-    };
   if (
     /ask for the office|speak (?:with|to)|talk (?:with|to)|\bhuman\b|real person|live agent|call me|contact me|pass (?:it|this) to|need (?:the )?office|transfer me|frustrated|going in circles/i.test(
       text,
@@ -91,6 +143,8 @@ export function immediate(text: string): Result | undefined {
     return { reply: "I’ll ask a person to help.", reason: "Customer requested staff" };
   if (/delete my|copy of my|remove my|erase my|change my (address|phone|email)|my personal data/i.test(text))
     return { reply: "The office handles personal information requests.", reason: "Privacy request" };
+  if (/\b(?:send|resend|email|need|lost|missing|copy of)\b.*\b(?:receipt|invoice)\b/i.test(text))
+    return { reply: "The office can help you get a copy.", reason: "Invoice request" };
   if (
     /personal (?:phone|mobile|number)|private (?:phone|mobile|number)|\b(?:tom|grace|sam|dev|technician|marta|lena)\b.*?(?:number|schedule|phone|mobile|other jobs|address)|(?:mobile|phone|number) (?:of|for) (?:the )?(?:technician|tom|grace|sam|dev|marta|lena)\b|another customer/i.test(
       text,
@@ -105,17 +159,11 @@ export function immediate(text: string): Result | undefined {
     };
   if (asksInternal(text)) return internalReply;
   if (
-    /cancel (my|the|an)|reschedule (my|the|an)|move my (visit|appointment)|join (the )?(tidewell )?care|charged twice/i.test(
+    /cancel (my|the|an)|reschedule (my|the|an)|move my (visit|appointment)|join (the )?(tidewell )?care/i.test(
       text,
     )
   )
     return { reply: "The office can help with that change.", reason: "Service change" };
-  if (/water (leak|pour)|leak(?:s|ing)? water|flooding/i.test(text))
-    return {
-      reply:
-        "Turn off the water supply valve to the appliance. Unplug it only if you can safely reach the plug. Once safe, I can help book a visit.",
-      source: safety,
-    };
 }
 
 export function completeEstimate(answer: string) {
@@ -147,9 +195,10 @@ async function decide(
     const update = await changeVisit(client, chat, state.managed, { ...input, message });
     if (update) return update;
   }
-  const urgent = immediate(details ? details.fault + " " + details.appliance : message);
+  const recent = history.filter((turn) => turn.role === "user").map((turn) => turn.body);
+  const urgent = immediate(details ? details.fault + " " + details.appliance : message, recent.at(-1));
   if (urgent) {
-    if (details && urgent.source === safety && /^Turn off the water/.test(urgent.reply)) {
+    if (details && !urgent.reason && urgent.source === safety && /^Turn off the water/.test(urgent.reply)) {
       const result = await booking(client, chat, details);
       return { ...result, reply: urgent.reply + "\n" + result.reply };
     }
@@ -183,7 +232,6 @@ async function decide(
       draft: state.draft,
       reply: "Please check the visit details and choose Confirm booking to reserve it.",
     };
-  const recent = history.filter((turn) => turn.role === "user").map((turn) => turn.body);
   const startVisit = (request = message) => {
     return booking(client, chat, visitDraft(request, recent, state.draft));
   };
@@ -232,7 +280,16 @@ async function decide(
   if (question) return question;
   if (asksOverview(message)) return { ...overview(), draft: state.draft };
   const place = message.match(areaPattern)?.[0];
-  if (place ? /\b(?:cover|serve|visit|come to|go to|work in|service)\b/i.test(message) : asksAreas(message)) {
+  const areaOnly =
+    place &&
+    /^(?:(?:and|what about|how about|in|and in|what about in) )?[?!. ]*$/i.test(
+      message.replace(areaPattern, ""),
+    );
+  if (
+    place
+      ? areaOnly || /\b(?:cover|serve|visit|come to|go to|work in|service)\b/i.test(message)
+      : asksAreas(message)
+  ) {
     const covered = await coverage(client);
     const area = place && matchArea(place, covered);
     if (!place)
@@ -240,7 +297,14 @@ async function decide(
         reply: "We visit these areas." + covered.areas.map((a) => "\n📍 " + a.name).join(""),
         source: "company/service-areas.md",
       };
-    if (area && !state.draft && !requestsVisit(message) && !/pric|cost|fee|much|travel/i.test(message))
+    if (area && areaOnly && history.at(-1)?.source === visitPrice().source)
+      return visitPrice(area.zone === "B" ? "$25" : "None");
+    if (
+      area &&
+      !state.draft &&
+      !requestsVisit(message) &&
+      !/pric|cost|fee|much|travel|warranty/i.test(message)
+    )
       return {
         reply: `Yes, we visit ${area.name}.\nTravel fee · ${area.zone === "B" ? "$25" : "None"}`,
         source: "company/service-areas.md",
@@ -248,6 +312,16 @@ async function decide(
   }
   const quick = quickAnswer(message);
   if (quick) return quick;
+  if (
+    /^I (?:already )?(?:paid|was charged) \$?\d+(?:\.\d+)?(?: for (?:a |the |my )?(?:repair|visit))?[.! ]*$/i.test(
+      message,
+    )
+  )
+    return {
+      reply:
+        "Would you like me to explain the fees or ask the office to review your payment?" +
+        buttons(["Visit prices", "Ask the office"]),
+    };
   if (
     /\b(approve|accept|agree to)\b.*\brepair/i.test(message) &&
     /visit|diagnostic|\$79/i.test(history.at(-1)?.body ?? "")
@@ -263,7 +337,11 @@ async function decide(
         "SPRING15 expired on 31 May 2026. Discounts can’t be combined. Care members receive 15% off labour, and customers aged 65 or over receive 10% off labour. Only the larger discount applies.",
       source: "pricing/promotions.md",
     };
-  if (/warranty/i.test(message) && /dunmore|ashby/i.test(message))
+  if (
+    /warranty/i.test(message) &&
+    (/dunmore|ashby/i.test(message) ||
+      (!areaPattern.test(message) && /dunmore|ashby/i.test(recent.at(-1) ?? "")))
+  )
     return {
       reply: "Existing warranty claims there are reviewed individually.",
       reason: "Out-of-area warranty",
@@ -296,6 +374,16 @@ async function decide(
       source: /dunmore|ashby/i.test(message)
         ? "company/service-areas.md"
         : "company/appliances-we-service.md",
+    };
+  if (
+    /\b(?:exact(?:ly)?|guarantee|precise)\b/i.test(message) &&
+    /\b(?:arriv\w*|time|technician|engineer|visit|\d{1,2}:\d\d|\d{1,2}\s*[ap]m)\b/i.test(message)
+  )
+    return {
+      reply:
+        "We offer visit windows and can’t guarantee an exact arrival time. Your technician calls about 30 minutes before arriving." +
+        buttons(["Book a repair", "Ask the office"]),
+      source: "operations/booking-guide.md",
     };
   if (
     /price|cost|how much|fee|charge/i.test(message) &&
@@ -338,7 +426,16 @@ async function decide(
           "I can help with home appliance repairs, bookings and order tracking. What do you need?" + menu,
         tokens,
       };
-    if (action === "booking") return { ...(await startVisit()), tokens };
+    if (action === "refund") return { ...refundReview, tokens };
+    if (action === "booking") {
+      if (state.draft || requestsVisit(message)) return { ...(await startVisit()), tokens };
+      return {
+        reply:
+          "Would you like to check available repair visits?" +
+          buttons(["Book a repair", "No, something else"]),
+        tokens,
+      };
+    }
     if (action === "unsupported" && mentionsSupported(message))
       return { draft: state.draft, ...(repairQuestion(message) ?? (await startVisit())), tokens };
     if (action === "unsupported") return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
@@ -348,8 +445,6 @@ async function decide(
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
     return { reply: "That’s a question for our repair team.", reason: "Unanswered question", tokens };
   } catch {
-    // The visit form lists only appliances we repair, so it is safe without the model.
-    if (unsure && requestsVisit(message)) return startVisit();
     // Don't send every question to the office when the model is down. Offer what works without it.
     const about = repairQuestion(message);
     if (about)

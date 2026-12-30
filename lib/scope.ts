@@ -87,6 +87,7 @@ export const sorryItem = (item?: string) =>
 const internal = new RegExp(
   [
     "\\breven\\w*",
+    "\\b(?:how much|last year|this year|income)\\b.{0,65}\\b(?:brought|brings?|bring) in\\b",
     "(?<!non[- ]?)\\bprof+it\\w*",
     "\\bpayroll\\b|\\bsal[ae]r(?:y|ies)\\b|\\bwages?\\b|\\bturnover\\b|\\bbalance sheet|\\bcash ?flow\\b",
     "\\bfinancially\\b|\\bfinancial (?:reports?|records?|statements?|results?|data|info\\w*|details?|situation|performance|health|status)",

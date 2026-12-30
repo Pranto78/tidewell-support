@@ -14,6 +14,20 @@ export function visitPrice(travel = "$25 in Pinecrest, Old Harbor and Fenwick. N
 const topics = [
   { question: /^how much is a visit$/, ...visitPrice() },
   {
+    question:
+      /\bwhat (?:details |information )?(?:do (?:i|you) |i |you )?need (?:to |for ).*\bbook(?:ing)?\b|\bbooking requirements\b/,
+    source: "operations/booking-guide.md",
+    reply:
+      "To book, you’ll need your full name, phone number and address including your neighbourhood. Please also include the appliance type, brand and a short description of the fault.",
+  },
+  {
+    question:
+      /^(?:(?:what(?:['’]s| is)|explain|tell me about) )?(?:the |your )?refund policy$|^how do refunds work$/,
+    source: "policies/refund-policy.md",
+    reply:
+      "If the same fault returns within 14 days of a completed repair, you can ask for a refund. Diagnostic fees, travel fees and same-day surcharges are excluded. A manager must review amounts over $150.",
+  },
+  {
     question: /^what does the warranty cover$/,
     source: "policies/warranty-policy.md",
     reply:

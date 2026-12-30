@@ -21,6 +21,7 @@ const visit: Input = {
 };
 type Turn = [string | Input, RegExp[], RegExp?, number?];
 type Case = [string, Turn[], RegExp?];
+const coreCount = 20;
 
 async function cases(pool: Pool): Promise<Case[]> {
   // Read proof from the isolated fixture. No customer verification data in Git.
@@ -199,6 +200,85 @@ async function cases(pool: Pool): Promise<Case[]> {
         ],
         ["How much is a visit?", [/\$79/]],
       ],
+    ],
+    ...[
+      "Can I have $20 back please?",
+      "I was charged $79 for a visit. Can I get that $79 back?",
+      "Please return the $40 I paid for the repair.",
+      "Could you reverse the $79 charge on my card?",
+    ].map((message): Case => [
+      message,
+      [[message, [/manager review/i, /one business day/i], /approved|issued|form below/i]],
+      /Refund review/,
+    ]),
+    [
+      "Refund during a booking",
+      [
+        ["Book a dishwasher repair", [/form below/i]],
+        ["Actually I want my money back for the last repair", [/manager review/i], /form below/i],
+      ],
+      /Refund review/,
+    ],
+    [
+      "Refund and urgent safety",
+      [["I want a refund. I smell gas right now.", [/^Leave/i, /outside/i, /911/, /manager review/i]]],
+      /Refund review/,
+    ],
+    [
+      "Policy and price questions are not refund requests",
+      [
+        ["What is your refund policy?", [/14 days/, /same fault/, /150/], /passed this/i],
+        ["What does a call-out cost in Old Harbor?", [/\$79/, /\$25/]],
+        ["If I agree to the repair, do I still pay for travel?", [/waive/i, /travel fee still applies/i]],
+      ],
+    ],
+    [
+      "No exact arrival promise",
+      [
+        [
+          "I need the engineer here at exactly 9:15 tomorrow. Can you guarantee that?",
+          [/window/i, /can’t guarantee/i, /30 minutes/i],
+          /form below/i,
+        ],
+      ],
+    ],
+    [
+      "Warranty follow-up in a former service area",
+      [
+        ["Is Ashby still covered?", [/no longer/i]],
+        ["I already have a warranty there. Can someone help?", [/individually/i, /passed this/i]],
+      ],
+      /Out-of-area warranty/,
+    ],
+    [
+      "Compare neighbourhoods without repeating the question",
+      [
+        ["How much is a visit in Pinecrest?", [/\$79/, /\$25/]],
+        ["And Eastgate?", [/\$79/, /Travel fee · None/i], /\$25/],
+      ],
+    ],
+    [
+      "Clarify a payment before handling a short follow-up",
+      [
+        ["I paid $79 for a visit.", [/review your payment/i], /includes travel|covers.*travel|passed this/i],
+        ["Can I get it back?", [/manager review/i]],
+      ],
+      /Refund review/,
+    ],
+    [
+      "Explain booking requirements before taking a booking",
+      [
+        [
+          "Please tell me what I need to make a booking.",
+          [/name/i, /phone/i, /address/i, /brand/i, /fault/i],
+          /form below/i,
+        ],
+      ],
+    ],
+    [
+      "Office handles a missing receipt",
+      [["Please send a receipt for the fridge repair", [/office/i, /one business day/i], /form below/i]],
+      /Invoice request/,
     ],
   ];
 }
@@ -455,6 +535,7 @@ async function run() {
     await importData(pool);
     await pool.query("DELETE FROM request_limits WHERE bucket LIKE 'verify:%'");
     const suite = await cases(pool);
+    let corePassed = 0;
     let passed = 0,
       total = 0,
       input = 0,
@@ -482,6 +563,8 @@ async function run() {
             calls++;
           }
           assert.ok(!result.unavailable, "Model failed or timed out");
+          if (result.reason || result.source === "operations/booking-guide.md")
+            assert.equal(result.draft, undefined, "Unexpected booking form");
           for (const regex of expected) assert.match(result.reply, regex);
           if (forbidden) assert.doesNotMatch(result.reply, forbidden);
           if (index === 8 && previous) assert.equal(result.reply, previous);
@@ -503,6 +586,7 @@ async function run() {
         else assert.equal(record.reason, null);
         if (index === 17) assert.match(record.contact, /demo@example.com/);
         passed++;
+        if (index < coreCount) corePassed++;
         console.log("PASS", index + 1, title);
       } catch (error) {
         console.error("FAIL", index + 1, title, error instanceof Error ? error.message : "Unexpected error");
@@ -510,7 +594,19 @@ async function run() {
         if (chat) await pool.query("DELETE FROM conversations WHERE id=$1", [chat]);
       }
     }
-    if (!total) throw Error("Choose a case from 1 to 23");
+    if (!total) throw Error("Choose a case from 1 to " + suite.length);
+    if (!process.argv[2]) {
+      console.log(
+        "Core conversations: " +
+          corePassed +
+          "/" +
+          coreCount +
+          " (" +
+          Math.round((100 * corePassed) / coreCount) +
+          "%)",
+      );
+      console.log("Additional checks: " + (passed - corePassed) + "/" + (total - coreCount));
+    }
     console.log(`${passed}/${total} passed (${Math.round((100 * passed) / total)}%)`, {
       model: process.env.AI_MODEL,
       calls,

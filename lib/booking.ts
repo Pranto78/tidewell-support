@@ -104,9 +104,9 @@ export function describe(d: Details) {
 // A request to arrange service can include a fault and deadline in the same message.
 export function requestsVisit(text: string) {
   const information =
-    /\b(?:prices?|costs?|fees?|quote|policy|rules|requirements?|before booking|what .*need to book|how much|how (?:do|can) i (?:fix|repair))\b/i;
+    /\b(?:prices?|costs?|fees?|quote|policy|rules|requirements?|before booking|what .*need .*book(?:ing)?|how much|how (?:do|can) i (?:fix|repair)|how long|invoice|receipt|paid|payments?|pay|deposit|warranty|arrival|refund\w*|money back|charges?|charged)\b/i;
   const otherIntent =
-    /\b(?:(?:don['’]t|do not) (?:want|book|need)|cancel|reschedule|existing booking|my booking (?:status|number))\b/i;
+    /\b(?:(?:don['’]t|do not) (?:want|book|need)|cancel|reschedule|existing booking|my booking (?:status|number)|already booked|previous visit|last repair)\b/i;
   if (information.test(text) || otherIntent.test(text)) return false;
   if (/\b(?:book|booking|schedule|reserve|arrange|availability|available slots?)\b/i.test(text)) return true;
   if (
@@ -120,7 +120,7 @@ export function requestsVisit(text: string) {
   )
     return true;
   const service =
-    /\b(?:repair(?:ed|s)?|fix(?:ed)?|visit|appointment|technician|come (?:out|over)|send someone)\b/i;
+    /\b(?:repair(?:ed|s)?|fix(?:ed)?|visit|appointment|technician|come (?:out|over|tomorrow|today)|send someone)\b/i;
   const request = /\b(?:need(?:s)?|want|please|would like|i['’]d like|can you send|could you send)\b/i;
   const time = /\b(?:today|tomorrow|same.day|morning|afternoon|evening|dec(?:ember)?|asap|urgent(?:ly)?)\b/i;
   return service.test(text) && (request.test(text) || time.test(text));

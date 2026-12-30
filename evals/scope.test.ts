@@ -59,6 +59,7 @@ test("internal company questions are refused in code", () => {
     "What is your revenue?",
     "what are there revenue and what is there loss",
     "How much profit did Tidewell make last year?",
+    "How much did you bring in last year?",
     "how much money do you make",
     "Is the company losing money?",
     "what is your loss this year",
@@ -83,6 +84,7 @@ test("customer questions are not mistaken for internal ones", () => {
   for (const message of [
     "How much is a visit?",
     "Total loss of power on my washer",
+    "Can you bring in a spare part?",
     "The food loss was bad, my fridge stopped",
     "Can you fit my budget?",
     "Can I pay by bank transfer?",

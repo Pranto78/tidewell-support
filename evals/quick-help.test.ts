@@ -28,6 +28,29 @@ test("emergencies and refund requests bypass generation", () => {
   assert.match(immediate("I got an electric shock")!.reason!, /injury/);
 });
 
+test("refund wording takes priority over price, order and visit wording", () => {
+  for (const message of [
+    "Can I have $20 back please?",
+    "Please return the $40 I paid for the repair.",
+    "I was charged $79 for a visit. Can I get that $79 back?",
+    "Could you reverse the $79 charge on my card?",
+    "Can I get 50 dollars back for TW-1001?",
+    "I was charged twice for a washer visit",
+    "Please reimburse me for the last visit",
+  ])
+    assert.match(immediate(message)?.reason ?? "", /Refund review/, message);
+  assert.match(immediate("Can I get it back?", "I already paid $40")!.reason!, /Refund review/);
+  for (const message of [
+    "Can you call me back about the travel fee?",
+    "What do you charge for a return visit?",
+    "How do refunds work?",
+    "What is your refund policy?",
+    "Does the fault have to return within 90 days?",
+    "I need a technician to come back tomorrow.",
+  ])
+    assert.doesNotMatch(immediate(message)?.reason ?? "", /Refund review/, message);
+});
+
 test("eligible staff respect area, equipment and closures", () => {
   const morning = "08:00-12:00";
   assert.deepEqual(eligible("2026-12-07", morning, "B", "dishwasher"), ["Sam Okafor"]);
@@ -64,6 +87,7 @@ test("repair requests with a deadline and booking questions start a visit", () =
     "Book an electric oven repair",
     "dishwasher repair",
     "Book it",
+    "Can you come tomorrow morning to look at my fridge in Eastgate?",
   ])
     assert.equal(requestsVisit(message), true, message);
   for (const message of [
@@ -74,6 +98,10 @@ test("repair requests with a deadline and booking questions start a visit", () =
     "Should I repair my old washer?",
     "How can I fix it myself?",
     "Don't book anything",
+    "Please return the $40 I paid for the repair.",
+    "Please send the invoice for my repair",
+    "Do I need to pay a deposit before booking?",
+    "How long does a repair visit take?",
   ])
     assert.equal(requestsVisit(message), false, message);
 });

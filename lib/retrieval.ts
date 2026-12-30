@@ -23,6 +23,7 @@ const hints: Record<string, string> = {
   "pricing/payment-methods.md": "pay payment card cash invoice deposit",
   "pricing/promotions.md": "discount coupon promo stack spring15 senior",
   "policies/warranty-policy.md": "warranty guarantee",
+  "policies/refund-policy.md": "refund reimbursement repay chargeback money back",
 };
 
 const stopWords = new Set(
@@ -75,6 +76,7 @@ const output = z.object({
     "answer",
     "clarify",
     "handoff",
+    "refund",
     "booking",
     "order",
     "unsupported",
