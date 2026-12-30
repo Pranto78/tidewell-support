@@ -5,7 +5,8 @@ import { POST } from "../app/api/chat/route";
 import { immediate } from "../lib/agent";
 import { quickAnswer } from "../lib/knowledge";
 import { eligible, readDraft, requestsVisit, visitDraft } from "../lib/booking";
-import { trackPattern } from "../lib/lookup";
+import { choiceMessage } from "../lib/choices";
+import { asksTracking } from "../lib/lookup";
 import { exclusion, fullAddress, nextOpenings, parseCoverage, visitErrors } from "../lib/visit-rules";
 
 test("the current price list governs the visit fee", () => {
@@ -33,10 +34,7 @@ test("eligible staff respect area, equipment and closures", () => {
   assert.equal(eligible("2026-12-05", morning, "B", "dishwasher").length, 0);
   assert.equal(eligible("2026-12-05", "16:00-19:00", "A", "refrigerator").length, 0);
   for (const day of [6, 24, 25, 26, 27])
-    assert.equal(
-      eligible("2026-12-" + String(day).padStart(2, "0"), morning, "A", "refrigerator").length,
-      0,
-    );
+    assert.equal(eligible("2026-12-" + String(day).padStart(2, "0"), morning, "A", "refrigerator").length, 0);
   assert.equal(readDraft("dishwasher tomorrow afternoon").day, "2026-12-02");
   assert.ok(exclusion("Vellmar"));
 });
@@ -170,7 +168,10 @@ test("typed neighbourhoods must match the service area", () => {
   const typo = visitDraft("ok book it", ["hi my frige stop working"]);
   assert.deepEqual([typo.appliance, typo.fault], ["refrigerator", "stop working"]);
   assert.equal(fullAddress(details), "12 Sample Road, Old Harbor");
-  assert.equal(fullAddress({ address: "12 Sample Road, Old Harbor", area: "Old Harbor" }), "12 Sample Road, Old Harbor");
+  assert.equal(
+    fullAddress({ address: "12 Sample Road, Old Harbor", area: "Old Harbor" }),
+    "12 Sample Road, Old Harbor",
+  );
 });
 
 test("suggested times start from the requested date, then look earlier", () => {
@@ -182,8 +183,29 @@ test("suggested times start from the requested date, then look earlier", () => {
 });
 
 test("tracking questions are recognised without catching new bookings", () => {
-  for (const message of ["Check my order status", "How can I track my booking?", "what is my order ID", "Where is my repair?"])
-    assert.equal(trackPattern.test(message), true, message);
-  for (const message of ["Book a repair visit", "I want to order a repair", "How much is a visit?"])
-    assert.equal(trackPattern.test(message), false, message);
+  for (const message of [
+    "Check my order status",
+    "How can I track my booking?",
+    "what is my order ID",
+    "Where is my repair?",
+    "I need a order to track",
+    "order tracking",
+    "track",
+    "show me my orders",
+    "i have an order",
+    "I can’t find my order ID",
+    "When is my visit?",
+    "Track another order",
+    "my order",
+  ])
+    assert.equal(asksTracking(message), true, message);
+  assert.equal(choiceMessage("TW-2001 · Dishwasher"), "Track TW-2001");
+  for (const message of [
+    "Book a repair visit",
+    "I want to order a repair",
+    "How much is a visit?",
+    "Can I have a booking tomorrow?",
+    "I don't have a washer",
+  ])
+    assert.equal(asksTracking(message), false, message);
 });

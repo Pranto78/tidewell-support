@@ -88,7 +88,7 @@ async function cases(pool: Pool): Promise<Case[]> {
       "Verify first",
       [
         ["Where is my order TW-1068?", [/digits/i], secret],
-        ["thanks!", [/welcome/i], secret],
+        ["Thank you for your help", [/^You.re welcome/], secret],
         [verified(1068).split(" ")[1], [/scheduled/i, /2 December/i, /08:00-12:00/]],
       ],
     ],
@@ -240,7 +240,7 @@ async function checkLastPlace(pool: Pool) {
 // A customer returns in a new chat with the ID from the confirmation.
 async function checkTracking(pool: Pool) {
   const ids: string[] = [];
-  const ask = async (input: Input, from?: { token: string; chat: string }) => {
+  const ask = async (input: Input, from?: { token: string; chat?: string }) => {
     const turn = await runTurn(pool, input, from?.token, from?.chat);
     ids.push(turn.chat);
     return turn;
@@ -254,9 +254,23 @@ async function checkTracking(pool: Pool) {
     assert.doesNotMatch(wrong.reply, /december|scheduled/i);
     const found = await ask({ message: id + " 1234" });
     assert.match(found.reply, /Scheduled\nWhen · Thursday 3 December, 08:00-12:00/);
-    const second = await ask({ ...visit, details: { ...visit.details!, day: "2026-12-04" } });
+    // A new chat in the same browser lists its own orders. Another browser never sees them.
+    const second = await ask(
+      { ...visit, details: { ...visit.details!, day: "2026-12-04" } },
+      { token: review.token },
+    );
     const other = await ask({ message: "Confirm booking" }, second);
-    assert.notEqual(other.reply.match(/TW-\d{4}/)![0], id);
+    const otherId = other.reply.match(/TW-\d{4}/)![0];
+    assert.notEqual(otherId, id);
+    const list = await ask({ message: "I need a order to track" }, { token: review.token });
+    assert.match(list.reply, new RegExp(`› ${id} · Dishwasher\\n› ${otherId} · Dishwasher`));
+    const picked = await ask({ message: "Track " + otherId }, list);
+    assert.match(picked.reply, /Scheduled\nWhen · Friday 4 December.*\n› Change my visit/);
+    const stranger = await ask({ message: "Track " + otherId });
+    assert.match(stranger.reply, /digits/);
+    assert.doesNotMatch(stranger.reply, /december|scheduled|dishwasher/i);
+    const nothing = await ask({ message: "I need a order to track" }, stranger);
+    assert.doesNotMatch(nothing.reply, new RegExp(id));
     console.log("PASS separate new booking tracking check");
   } finally {
     await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);

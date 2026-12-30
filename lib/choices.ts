@@ -8,16 +8,19 @@ const messages: Record<string, string> = {
   "Order status": "Check my order status",
   "Book a repair": "Book a repair visit",
   "Ask the office": "Speak to a person",
+  "Change my visit": "Reschedule my visit",
 };
 
 /** The message a button sends. An appliance button goes straight to the booking form. */
 export function choiceMessage(label: string) {
   const name = label.toLowerCase();
   if (appliances.includes(name)) return `Book ${/^[aeiou]/.test(name) ? "an" : "a"} ${name} repair`;
-  return messages[label] ?? label;
+  // An order button shows the appliance too, but only its ID is sent.
+  const order = label.match(/^TW-\d{4}/)?.[0];
+  return order ? "Track " + order : (messages[label] ?? label);
 }
 
-const buttons = (labels: string[]) => labels.map((label) => "\n› " + label).join("");
+export const buttons = (labels: string[]) => labels.map((label) => "\n› " + label).join("");
 const title = (name: string) => name[0].toUpperCase() + name.slice(1);
 
 export const menu = buttons([

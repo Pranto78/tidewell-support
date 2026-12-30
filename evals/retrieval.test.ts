@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { completeEstimate, immediate, smallTalk } from "../lib/agent";
+import { completeEstimate, immediate } from "../lib/agent";
 import { applianceQuestion, simpleChecks } from "../lib/choices";
 import { quickAnswer } from "../lib/knowledge";
 import { retrieve } from "../lib/retrieval";
+import { acknowledges, smallTalk } from "../lib/small-talk";
 
 const appliances = "company/appliances-we-service.md";
 const about = "company/about-tidewell.md";
@@ -22,9 +23,37 @@ const docs = [
 ];
 
 test("greetings, thanks and help are conversational without a provider call", () => {
-  for (const greeting of ["Hi", "Hi hellow", "hello!", "Hey there", "Good morning", "👋", "Hii 👋"])
-    assert.match(smallTalk(greeting)!, /^Hi!.*how can I help/i);
-  assert.match(smallTalk("Thanks!")!, /welcome/i);
+  for (const greeting of [
+    "Hi",
+    "Hi hellow",
+    "hello!",
+    "Hey there",
+    "Good morning",
+    "👋",
+    "Hii 👋",
+    "Hi there, good evening",
+    "hello sir",
+    "Assalamu alaikum",
+    "whats up",
+  ])
+    assert.match(smallTalk(greeting) ?? "", /^Hi!.*how can I help/i, greeting);
+  for (const text of ["Hi, how are you?", "hello how are you doing today", "how r u"])
+    assert.match(smallTalk(text) ?? "", /^Hi! I’m here/, text);
+  for (const text of [
+    "Thanks!",
+    "Thank you for your help",
+    "thank you so much for the quick reply",
+    "ok great, thanks a lot!",
+    "I really appreciate your help",
+    "thnx bro",
+  ])
+    assert.match(smallTalk(text) ?? "", /^You’re welcome! Is there/, text);
+  for (const text of ["bye", "That’s all", "ok thank you bye", "have a nice day", "no that's all thanks"])
+    assert.match(smallTalk(text) ?? "", /Have a good day!$/, text);
+  for (const text of ["i need some help", "can you help me please", "Hi, can you help me?"])
+    assert.match(smallTalk(text) ?? "", /› Book a repair/, text);
+  assert.equal(acknowledges("ok great"), true);
+  assert.equal(acknowledges("ok book it"), false);
   assert.match(smallTalk("Can you help me?")!, /› Book a repair/);
   assert.equal(quickAnswer("how much is a visit!")?.source, price);
 });
@@ -86,8 +115,15 @@ test("a greeting never consumes a real question, emergency or staff request", ()
     "Hi, my oven is smoking",
     "Hello, what products do you have?",
     "Hi, talk to a human",
+    "Thanks, how much is a visit?",
+    "thank you but my fridge is not cooling",
+    "no thanks",
+    "Hi, where is my order?",
+    "I need help with my washer",
+    "good",
+    "yes",
   ])
-    assert.equal(smallTalk(message), undefined);
+    assert.equal(smallTalk(message), undefined, message);
   assert.match(immediate("Hi, talk to a human")!.reason!, /staff/i);
   assert.equal(immediate("What button do I press?"), undefined);
   assert.equal(immediate("What is your refund policy?"), undefined);

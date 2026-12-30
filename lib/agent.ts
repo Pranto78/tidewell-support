@@ -5,7 +5,8 @@ import { quickAnswer, visitPrice } from "./knowledge";
 import { browserHash, type Message } from "./chats";
 import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } from "./booking";
 import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
-import { bookedHere, emailPattern, lookup, orderPattern, trackPattern, verifyPrompt } from "./lookup";
+import { asksTracking, emailPattern, lookup, orderPattern, ownOrders } from "./lookup";
+import { acknowledges, greeting, smallTalk } from "./small-talk";
 import { answerWithDocs } from "./retrieval";
 import {
   asksAreas,
@@ -114,27 +115,6 @@ export function immediate(text: string): Result | undefined {
     };
 }
 
-const greeting = /^(?:hi+|he+l+o+w?|hey+|hiya|good (?:morning|afternoon|evening)|👋)(?=$|[\s,.!?👋])/iu;
-
-export function smallTalk(text: string) {
-  const words = text
-    .trim()
-    .toLowerCase()
-    .replace(/[,.!?👋\s]+/gu, " ")
-    .trim();
-  if (/^(?:thanks(?: a lot)?|thank you(?: so much)?|thx|ty|ok(?:ay)? thanks)$/.test(words))
-    return "You’re welcome! Let me know if you need anything else.";
-  if (/^(?:bye|goodbye|that['’]s all|all good)$/.test(words))
-    return "Thanks for stopping by. Have a good day!";
-  const rest = words.replace(greeting, "").trim();
-  if (/^how are you(?: doing)?$/.test(rest))
-    return "Hi! I’m here and ready to help. What can I do for you today?";
-  if (greeting.test(text.trim()) && (!rest || /^(?:there|tidewell|hellow?|hi)$/.test(rest)))
-    return "Hi! Welcome to Tidewell Appliance Repair. How can I help you today?";
-  if (/^(?:help|can you help(?: me)?|i need help|what can you do|who are you)$/.test(rest))
-    return "I’m Tidewell’s AI assistant. What would you like to do?" + menu;
-}
-
 export function completeEstimate(answer: string) {
   const range = /\$\s*\d+\s*(?:–|—|-|‑|to|and)\s*\$?\s*\d+/i.test(answer);
   if (!range || !/repair|parts|labour|drain|cool|heat|washer|dryer|fridge|oven|microwave/i.test(answer))
@@ -170,7 +150,7 @@ async function decide(
   }
   if (details) return booking(client, chat, details);
   const social = smallTalk(input.message);
-  if (social && !input.confirmation) {
+  if (social && !input.confirmation && !(state.offer && saysYes(message))) {
     const reminder = state.draft?.confirm ? "\nYour visit still needs confirmation." : "";
     return { ...state, reply: social + reminder };
   }
@@ -202,7 +182,10 @@ async function decide(
   };
   if (state.offer && appliances.includes(state.offer) && saysYes(message))
     return startVisit("Book a " + state.offer + " repair");
-  if ((state.offer && saysNo(message)) || /^no, something else$/i.test(message))
+  if (
+    (state.offer && saysNo(message)) ||
+    /^no(?:pe)?[, ]+(?:something else|thanks|thank you)[.! ]*$/i.test(message)
+  )
     return { reply: "No problem. What can I help you with?" + menu, draft: state.draft };
   if (
     /^(?:cancel|stop|never mind|nevermind)[.! ]*$/i.test(message) ||
@@ -211,14 +194,19 @@ async function decide(
     return { reply: "I’ve cleared the current request. Existing appointments haven’t changed." };
   if (state.waitingContact && (emailPattern.test(message) || contactPattern.test(message)))
     return { reply: "Thank you. Your contact details have been added for the office." };
-  const own = state.booked && (await bookedHere(client, chat, message));
-  if (own) return { ...own, draft: state.draft };
+  if (acknowledges(message) && !history.at(-1)?.body.includes("?"))
+    return { ...state, reply: "Great! Is there anything else I can help with?" + menu };
+  const findOrder = async () => ({
+    draft: state.draft,
+    ...((await ownOrders(client, chat, message)) ??
+      (await lookup(client, message, state.order, state.failures))),
+  });
   if (
     orderPattern.test(message) ||
     (state.order && (/\d{4}/.test(message) || emailPattern.test(message))) ||
-    trackPattern.test(message)
+    asksTracking(message)
   )
-    return lookup(client, message, state.order, state.failures);
+    return findOrder();
   const question = applianceQuestion(message);
   if (question && state.draft) {
     const { offer = "" } = question;
@@ -328,7 +316,7 @@ async function decide(
       return { draft: state.draft, ...(repairQuestion(message) ?? (await startVisit())), tokens };
     if (action === "unsupported") return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
     if (action === "private") return { ...internalReply, tokens };
-    if (action === "order") return { reply: verifyPrompt, order: "waiting", tokens };
+    if (action === "order") return { ...(await findOrder()), tokens };
     if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
     return { reply: "I can’t confirm that from our documents.", reason: "Unanswered question", tokens };
