@@ -1,5 +1,5 @@
 import Groq from "groq-sdk";
-import { readConfig, withFallback } from "./ai-config";
+import { configFromRow, withFallback } from "./ai-config";
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { systemPrompt } from "./prompt";
@@ -102,12 +102,21 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     .slice(-2)
     .map((t) => t.body)
     .join(" ");
-  const { rows } = await client.query<Document>(
-    // Internal files are never imported. This keeps them out of the model even if one is added by mistake.
-    "SELECT source,body FROM documents WHERE source NOT LIKE 'internal/%' ORDER BY source",
-  );
+  // One database trip for the public documents and the current settings. Only the
+  // source/body pairs below may enter the prompt, never the configuration row.
+  const {
+    rows: [context],
+  } = await client.query<{
+    docs: Document[] | null;
+    model: string | null;
+    encrypted_key: Buffer | null;
+  }>(`SELECT
+    (SELECT json_agg(d ORDER BY d.source) FROM
+      (SELECT source,body FROM documents WHERE source NOT LIKE 'internal/%') d) AS docs,
+    (SELECT model FROM ai_config WHERE id=1) AS model,
+    (SELECT encrypted_key FROM ai_config WHERE id=1) AS encrypted_key`);
   const lastSource = safeHistory.findLast((t) => t.role === "assistant" && t.source)?.source;
-  const docs = retrieve(rows, message, prior, lastSource);
+  const docs = retrieve(context.docs ?? [], message, prior, lastSource);
   // Buttons and lists become plain sentences, or the model copies their marks and breaks its own format.
   const redacted = (s: string) =>
     s
@@ -115,7 +124,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       .replace(/\n/g, " ")
       .replace(/\S+@\S+/g, "[email]")
       .replace(/(?:\+?\d[\s().-]*){4,}/g, "[number]");
-  const config = await readConfig(client);
+  const config = configFromRow(context);
   const request = {
     temperature: 0,
     reasoning_effort: "low" as const,

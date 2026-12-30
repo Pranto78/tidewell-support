@@ -92,6 +92,7 @@ export async function POST(request: NextRequest) {
     const response = NextResponse.json(
       {
         chat: result.chat,
+        summary: result.summary,
         reply: result.reply,
         source: result.source,
         draft: result.draft,

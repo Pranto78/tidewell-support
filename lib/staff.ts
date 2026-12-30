@@ -58,13 +58,14 @@ export async function signIn(email: string, password: string) {
   return { token } as const;
 }
 
-export async function getStaff(token?: string): Promise<{ id: number; email: string } | null> {
+export async function getStaff(token?: string, touch = true): Promise<{ id: number; email: string } | null> {
   if (!token || !/^[a-zA-Z0-9_-]{43}$/.test(token)) return null;
+  const valid = `s.staff_id = u.id AND s.token_hash = $1
+       AND s.expires_at > now() AND s.last_seen > now() - interval '30 minutes'`;
   const { rows } = await db().query(
-    `UPDATE staff_sessions AS s SET last_seen = now()
-     FROM staff_users AS u WHERE s.staff_id = u.id AND s.token_hash = $1
-       AND s.expires_at > now() AND s.last_seen > now() - interval '30 minutes'
-     RETURNING u.id, u.email`,
+    touch
+      ? `UPDATE staff_sessions AS s SET last_seen = now() FROM staff_users AS u WHERE ${valid} RETURNING u.id, u.email`
+      : `SELECT u.id, u.email FROM staff_sessions s, staff_users u WHERE ${valid}`,
     [digest(token)],
   );
   return rows[0] ?? null;

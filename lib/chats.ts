@@ -16,6 +16,8 @@ export type OpenChat = { id: string; messages: Message[]; draft?: Draft; booked:
 
 /** Each browser holds a random token in a private cookie. Only its hash is stored, and it owns the chats. */
 export const browserHash = (token: string) => createHash("sha256").update(token).digest("hex");
+export const chatTitle = (body: string) =>
+  body.startsWith("Check this visit") ? "Repair visit" : privateInput(body);
 
 export async function listChats(pool: Pool, token: string) {
   const { rows } = await pool.query<ChatSummary>(
@@ -30,7 +32,7 @@ export async function listChats(pool: Pool, token: string) {
   );
   return rows.map((row) => ({
     ...row,
-    title: row.title.startsWith("Check this visit") ? "Repair visit" : privateInput(row.title),
+    title: chatTitle(row.title),
   }));
 }
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { POST } from "../app/staff/session/route";
 import { POST as reply } from "../app/staff/reply/route";
+import { GET as changes } from "../app/staff/changes/route";
 import { hashPassword, matchesPassword } from "../lib/password";
 import { cookieOptions, getStaff } from "../lib/staff";
 
@@ -36,6 +37,7 @@ test("incomplete login never issues a session", async () => {
 test("anonymous and malformed sessions grant no staff access", async () => {
   assert.equal(await getStaff(), null);
   assert.equal(await getStaff("invalid"), null);
+  assert.equal((await changes(new NextRequest("https://tidewell.example/staff/changes"))).status, 401);
 });
 
 test("staff cookies are inaccessible to scripts and scoped to same-site use", () => {

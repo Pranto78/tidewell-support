@@ -1,16 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { Check, Cpu, KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
 import type { PublicConfig } from "@/lib/ai-config";
 import css from "./ai-config.module.css";
 
-export default function AIConfig({ config }: { config: PublicConfig }) {
+export default function AIConfig({ config: initial }: { config: PublicConfig }) {
+  const [config, setConfig] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const router = useRouter();
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,7 +40,7 @@ export default function AIConfig({ config }: { config: PublicConfig }) {
       }
       if (remove) form.reset();
       setStatus(remove ? "Saved key removed." : "Settings saved.");
-      router.refresh();
+      setConfig(result);
     } catch {
       setError("Couldn’t confirm the change. Refresh to check the saved settings.");
     } finally {

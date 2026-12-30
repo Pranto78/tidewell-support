@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { choiceMessage } from "@/lib/choices";
 import type { Draft } from "@/lib/visit-rules";
 import type { ChatSummary, Message, OpenChat } from "@/lib/chats";
@@ -43,7 +43,13 @@ const shortcuts = [
   { label: "Book a repair", Icon: CalendarCheck2 },
 ];
 
-function Reply({ message, onPick }: { message: Message; onPick?: (label: string) => void }) {
+const Reply = memo(function Reply({
+  message,
+  onPick,
+}: {
+  message: Message;
+  onPick?: (label: string) => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -100,7 +106,7 @@ function Reply({ message, onPick }: { message: Message; onPick?: (label: string)
       </div>
     </article>
   );
-}
+});
 
 function Sunrise() {
   return (
@@ -202,16 +208,32 @@ export default function QuickHelp() {
   useEffect(() => {
     if (!waiting || busy) return;
     const controller = new AbortController();
-    const check = () => {
-      if (document.hidden) return;
-      load(current, controller.signal)
-        .then(({ chats, chat }) => {
-          setChats(chats);
-          if (!chat) return;
-          setStaff(chat.staff);
-          setMessages((shown) => (chat.messages.length > shown.length ? chat.messages : shown));
-        })
-        .catch(() => {});
+    let checking = false;
+    const check = async () => {
+      if (document.hidden || checking) return;
+      checking = true;
+      try {
+        // A summary check avoids downloading and marking the whole transcript read every 8s.
+        const latest = await load(null, controller.signal);
+        const open = latest.chats.find((c) => c.id === current);
+        const previous = chats.find((c) => c.id === current);
+        if (open && (open.unread || open.updated !== previous?.updated)) {
+          const data = await load(current, controller.signal);
+          if (controller.signal.aborted) return;
+          if (data.chat) {
+            const chat = data.chat;
+            setStaff(chat.staff);
+            setMessages((shown) => (chat.messages.length > shown.length ? chat.messages : shown));
+          }
+          setChats(data.chats);
+        } else if (!controller.signal.aborted && JSON.stringify(latest.chats) !== JSON.stringify(chats)) {
+          setChats(latest.chats);
+        }
+      } catch {
+        // Keep the current conversation visible while offline.
+      } finally {
+        checking = false;
+      }
     };
     const timer = setInterval(check, 8000);
     document.addEventListener("visibilitychange", check);
@@ -220,7 +242,7 @@ export default function QuickHelp() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [waiting, busy, current]);
+  }, [waiting, busy, current, chats]);
 
   useEffect(() => {
     const panel = log.current;
@@ -239,49 +261,54 @@ export default function QuickHelp() {
     panel.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
   }, [messages, pending, editing, draft, loading]);
 
-  async function send(message: string, extra: Record<string, unknown> = {}) {
-    if (busy || !message.trim()) return;
-    setBusy(true);
-    setError("");
-    setPending(message);
-    setRetry(undefined);
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, chat: current, ...extra }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        if (!Object.keys(extra).length) setRetry(message);
-        setError(data.error || "Please check your details and try again.");
-        return;
+  const send = useCallback(
+    async (message: string, extra: Record<string, unknown> = {}) => {
+      if (busy || !message.trim()) return;
+      setBusy(true);
+      setError("");
+      setPending(message);
+      setRetry(undefined);
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, chat: current, ...extra }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          if (!Object.keys(extra).length) setRetry(message);
+          setError(data.error || "Please check your details and try again.");
+          return;
+        }
+        setMessages((prev) => [
+          ...prev,
+          { role: "user", body: data.message },
+          // Staff answer later, so a message to them has no instant reply.
+          ...(data.reply ? [{ role: "assistant" as const, body: data.reply, source: data.source }] : []),
+        ]);
+        setCurrent(data.chat);
+        setStaff(data.staff);
+        sessionStorage.setItem(openKey, data.chat);
+        setChats((previous) =>
+          [data.summary, ...previous.filter((chat) => chat.id !== data.chat)].slice(0, 50),
+        );
+        setDraft(data.draft);
+        if (data.draft && innerWidth <= 720) input.current?.blur();
+        setEditing(false);
+        setText("");
+      } catch {
+        setError("Connection interrupted. Refresh to check your last request before retrying.");
+      } finally {
+        setPending("");
+        if (innerWidth > 720 && !extra.details)
+          requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+        setBusy(false);
       }
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", body: data.message },
-        // Staff answer later, so a message to them has no instant reply.
-        ...(data.reply ? [{ role: "assistant" as const, body: data.reply, source: data.source }] : []),
-      ]);
-      setCurrent(data.chat);
-      setStaff(data.staff);
-      sessionStorage.setItem(openKey, data.chat);
-      load()
-        .then((latest) => setChats(latest.chats))
-        .catch(() => {});
-      setDraft(data.draft);
-      if (data.draft && innerWidth <= 720) input.current?.blur();
-      setEditing(false);
-      setText("");
-    } catch {
-      setError("Connection interrupted. Refresh to check your last request before retrying.");
-    } finally {
-      setPending("");
-      if (innerWidth > 720 && !extra.details)
-        requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
-      setBusy(false);
-    }
-  }
+    },
+    [busy, current],
+  );
+
+  const pick = useCallback((label: string) => send(choiceMessage(label)), [send]);
 
   function toggleList(open: boolean) {
     if (matchMedia("(max-width: 920px)").matches) setListShown(open);
@@ -402,7 +429,7 @@ export default function QuickHelp() {
                     (i !== messages.length - 1 &&
                       (item.source === "Verified order" || item.body.includes("› Keep my visit")))
                       ? undefined
-                      : (label) => send(choiceMessage(label))
+                      : pick
                   }
                 />
               ))}

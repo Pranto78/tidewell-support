@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import {
+  startTransition,
+  useOptimistic,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,6 +36,7 @@ import {
 } from "lucide-react";
 import type { DashboardProps, Entry } from "./dashboard";
 import Brand, { Mark } from "../brand";
+import Skeleton from "./dashboard-skeleton";
 import Charts from "./charts";
 import AIConfig from "./ai-config-form";
 import css from "./dashboard.module.css";
@@ -131,16 +140,7 @@ function Details({
   useEffect(() => {
     if (handoff) end.current?.scrollIntoView({ block: "end" });
   }, [handoff, count]);
-  // Show new customer messages. Stop after ten quiet minutes so an idle session can still expire.
-  useEffect(() => {
-    if (!handoff) return;
-    let left = 75;
-    const timer = setInterval(() => {
-      if (!left--) clearInterval(timer);
-      else if (!document.hidden) router.refresh();
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [handoff, count, router]);
+
   return (
     <dialog
       ref={dialog}
@@ -217,7 +217,7 @@ function Details({
   );
 }
 
-function Records({ list, active }: { list: Entry[]; active: DashboardProps["active"] }) {
+function Records({ list, active, navigate }: { list: Entry[]; active: Tab; navigate: (tab: Tab) => void }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [reverse, setReverse] = useState(false);
@@ -297,7 +297,9 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
             aria-label="Reverse sort order"
             title={
               booking
-                ? reverse ? "Show newest bookings first" : "Show oldest bookings first"
+                ? reverse
+                  ? "Show newest bookings first"
+                  : "Show oldest bookings first"
                 : "Reverse sort order"
             }
             aria-pressed={reverse}
@@ -309,7 +311,15 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
             <ArrowDownWideNarrow size={17} />
           </button>
           {isHome && (
-            <Link className={css.viewAll} prefetch={false} href={href("Conversations")}>
+            <Link
+              className={css.viewAll}
+              onNavigate={(e) => {
+                e.preventDefault();
+                navigate("Conversations");
+              }}
+              prefetch={false}
+              href={href("Conversations")}
+            >
               View all <ArrowRight size={15} />
             </Link>
           )}
@@ -428,54 +438,103 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
   );
 }
 
-export default function Workspace(props: DashboardProps) {
-  const { active, sections, selected, transcript, refreshed } = props;
+type Tab = DashboardProps["active"];
+
+// Keep the current table, filters and scroll position until something actually changes.
+function useLiveUpdates(version?: string, chat?: string) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!version) return;
+    const controller = new AbortController();
+    let checking = false;
+    const until = Date.now() + 600000;
+    async function check() {
+      if (Date.now() >= until) return clearInterval(timer);
+      if (checking || document.hidden) return;
+      checking = true;
+      try {
+        const response = await fetch("/staff/changes" + (chat ? "?chat=" + chat : ""), {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const changed =
+          response.status === 401 || (response.ok && (await response.json()).version !== version);
+        if (!controller.signal.aborted && changed) router.refresh();
+      } catch {
+        // Leave the view intact on a transient connection failure.
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = setInterval(check, chat ? 8000 : 15000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [version, chat, router]);
+}
+
+export default function Workspace(props: DashboardProps & { initial?: boolean }) {
+  const { active, list, owed, selected, transcript, refreshed } = props;
   const [collapsed, setCollapsed] = useState(false);
   const router = useRouter();
   const [refreshing, refresh] = useTransition();
-  useEffect(() => {
-    if (active !== "Bookings") return;
-    // Match the inbox's ten-minute limit so background refresh cannot keep a session alive.
-    let left = 40;
-    const timer = setInterval(() => {
-      if (!left--) clearInterval(timer);
-      else if (!document.hidden) router.refresh();
-    }, 15000);
-    return () => clearInterval(timer);
-  }, [active, router]);
+  const [view, show] = useOptimistic(active);
+  const loading = props.initial || view !== active;
+  function navigate(tab: Tab) {
+    if (tab === view && !selected) return;
+    startTransition(() => {
+      show(tab);
+      router.push(href(tab));
+    });
+  }
+  const watching = active === "Bookings" && !selected;
+  const version = watching
+    ? [
+        list.length,
+        list.filter((r) => r.status === "Cancelled").length,
+        list.reduce((n, r) => n + (r.reschedules ?? 0), 0),
+      ].join(":")
+    : selected?.reason
+      ? (transcript.at(-1)?.id ?? "0")
+      : undefined;
+  useLiveUpdates(loading ? undefined : version, selected?.id);
   const home = active === "Dashboard";
-  const list = home || active === "AI Config" ? sections.Conversations : sections[active];
-  const owed = sections.Handoffs.filter((h) => h.status === "Needs reply").length;
-  const metrics = [
-    {
-      title: "Conversations",
-      icon: MessagesSquare,
-      count: sections.Conversations.length,
-      tab: "Conversations",
-      caption: "Customer chats",
-    },
-    {
-      title: "Messages",
-      icon: MessageCircle,
-      count: sections.Conversations.reduce((n, c) => n + (c.messages ?? 0), 0),
-      tab: "Conversations",
-      caption: "Sent and received",
-    },
-    {
-      title: "Handoffs",
-      icon: Headset,
-      count: sections.Handoffs.length,
-      tab: "Handoffs",
-      caption: "Referred to staff",
-    },
-    {
-      title: "Bookings",
-      icon: CalendarCheck2,
-      count: sections.Bookings.filter((row) => row.status !== "Cancelled").length,
-      tab: "Bookings",
-      caption: "Active chat bookings",
-    },
-  ];
+  const metrics =
+    home && !loading
+      ? ([
+          {
+            title: "Conversations",
+            icon: MessagesSquare,
+            count: list.length,
+            tab: "Conversations",
+            caption: "Customer chats",
+          },
+          {
+            title: "Messages",
+            icon: MessageCircle,
+            count: list.reduce((n, c) => n + (c.messages ?? 0), 0),
+            tab: "Conversations",
+            caption: "Sent and received",
+          },
+          {
+            title: "Handoffs",
+            icon: Headset,
+            count: props.counts?.handoffs,
+            tab: "Handoffs",
+            caption: "Referred to staff",
+          },
+          {
+            title: "Bookings",
+            icon: CalendarCheck2,
+            count: props.counts?.bookings,
+            tab: "Bookings",
+            caption: "Active chat bookings",
+          },
+        ] as const)
+      : [];
   return (
     <main className={css.shell} data-compact={collapsed}>
       <aside className={css.sidebar}>
@@ -493,7 +552,11 @@ export default function Workspace(props: DashboardProps) {
                 aria-label={name}
                 href={href(name)}
                 prefetch={false}
-                aria-current={active === name ? "page" : undefined}
+                onNavigate={(e) => {
+                  e.preventDefault();
+                  navigate(name);
+                }}
+                aria-current={view === name ? "page" : undefined}
               >
                 <Icon size={19} />
                 <span>{name}</span>
@@ -502,7 +565,6 @@ export default function Workspace(props: DashboardProps) {
                     {owed}
                   </i>
                 )}
-                <Pending />
               </Link>
             );
           })}
@@ -531,14 +593,14 @@ export default function Workspace(props: DashboardProps) {
           >
             <PanelLeft size={19} />
           </button>
-          <h1>{active}</h1>
+          <h1>{view}</h1>
           <div className={css.sync}>
-            <span>Updated {time(refreshed).slice(-5)} UTC</span>
+            <span>{!loading && <>Updated {time(refreshed).slice(-5)} UTC</>}</span>
             <button
               className={css.icon}
               title="Refresh"
               aria-label="Refresh"
-              disabled={refreshing}
+              disabled={refreshing || loading}
               onClick={() => refresh(() => router.refresh())}
             >
               <RefreshCw size={16} className={refreshing ? "spinning" : ""} />
@@ -557,36 +619,51 @@ export default function Workspace(props: DashboardProps) {
             </button>
           </form>
         </header>
-        <div className={css.content} key={active}>
-          {props.error && <p role="alert">Sign out failed. Please try again.</p>}
-          {home && (
-            <>
-              <div className={css.metrics}>
-                {metrics.map(({ title, icon: Icon, count, tab, caption }) => (
-                  <Link prefetch={false} key={title} href={href(tab)} className={css.metric}>
-                    <div>
-                      <span>
-                        <Icon size={19} />
-                      </span>
-                      {title}
-                      <ArrowRight size={16} />
-                    </div>
-                    <strong>{count}</strong>
-                    <small>{caption}</small>
-                  </Link>
-                ))}
-              </div>
-              <Charts schedule={props.schedule} statuses={props.statuses} activity={props.activity} />
-            </>
-          )}
-          {props.config ? (
-            <AIConfig config={props.config} />
+        <div className={css.content} key={view} aria-busy={!!loading}>
+          {loading ? (
+            <Skeleton view={view} />
           ) : (
-            <Records key={active} list={list} active={active} />
+            <>
+              {props.error && <p role="alert">Sign out failed. Please try again.</p>}
+              {home && (
+                <>
+                  <div className={css.metrics}>
+                    {metrics.map(({ title, icon: Icon, count, tab, caption }) => (
+                      <Link
+                        onNavigate={(e) => {
+                          e.preventDefault();
+                          navigate(tab);
+                        }}
+                        prefetch={false}
+                        key={title}
+                        href={href(tab)}
+                        className={css.metric}
+                      >
+                        <div>
+                          <span>
+                            <Icon size={19} />
+                          </span>
+                          {title}
+                          <ArrowRight size={16} />
+                        </div>
+                        <strong>{count}</strong>
+                        <small>{caption}</small>
+                      </Link>
+                    ))}
+                  </div>
+                  <Charts schedule={props.schedule} statuses={props.statuses} activity={props.activity} />
+                </>
+              )}
+              {props.config ? (
+                <AIConfig key={refreshed} config={props.config} />
+              ) : (
+                <Records list={list} active={active} navigate={navigate} />
+              )}
+            </>
           )}
         </div>
       </div>
-      {selected && (
+      {selected && !loading && (
         <Details
           current={selected}
           transcript={transcript}

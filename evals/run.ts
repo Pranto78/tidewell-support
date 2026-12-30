@@ -487,6 +487,7 @@ async function checkOffice(pool: Pool) {
   try {
     const first = await ask("Speak to a person");
     const { token, chat } = first;
+    assert.deepEqual(first.summary, (await listChats(pool, token))[0]);
     const second = await ask("Hi", { token });
     const stranger = await ask("Hi");
     assert.notEqual(second.chat, chat);
@@ -508,6 +509,7 @@ async function checkOffice(pool: Pool) {
 
     const answer = await ask("How much is a visit?", first);
     assert.equal(answer.reply, "", "The assistant stays quiet while staff are in the chat");
+    assert.deepEqual(answer.summary, (await listChats(pool, token))[0]);
     assert.match((await ask("I smell gas", first)).reply, /911/);
     assert.match((await ask(resumePhrase, first)).reply, /assistant/);
     assert.match((await ask("How much is a visit?", first)).reply, /\$79/);

@@ -11,7 +11,7 @@ import {
   withKind,
 } from "./choices";
 import { quickAnswer, visitPrice } from "./knowledge";
-import { browserHash, type Message } from "./chats";
+import { browserHash, chatTitle, type Message } from "./chats";
 import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } from "./booking";
 import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
 import { asksTracking, emailPattern, lookup, orderPattern, privateInput, hiddenOrder } from "./lookup";
@@ -488,18 +488,20 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       );
       chat = rows[0];
     }
+    let history: Message[] = [];
     if (!chat) {
       const { rows } = await client.query(
         "INSERT INTO conversations(guest_hash) VALUES($1) RETURNING id,state",
         [browserHash(token)],
       );
       chat = rows[0];
+    } else {
+      const { rows } = await client.query<Message>(
+        "SELECT role,body,source FROM messages WHERE chat=$1 ORDER BY id DESC LIMIT 8",
+        [chat.id],
+      );
+      history = rows.reverse();
     }
-    const { rows } = await client.query<Message>(
-      "SELECT role,body,source FROM messages WHERE chat=$1 ORDER BY id DESC LIMIT 8",
-      [chat.id],
-    );
-    const history = rows.reverse();
     // The visit form keeps working while staff are in the chat.
     const visitStep =
       input.details ||
@@ -559,39 +561,52 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         chat.id,
       ]);
     }
-    await client.query("INSERT INTO messages(chat,role,body) VALUES($1,'user',$2)", [chat.id, userMessage]);
-    if (forStaff) await client.query("UPDATE handoffs SET updated_at=now() WHERE chat=$1", [chat.id]);
-    else
-      await client.query(
-        `INSERT INTO messages(chat,role,body,source,input_tokens,output_tokens)
-        VALUES($1,'assistant',$2,$3,$4,$5)`,
-        [
-          chat.id,
-          source === "Verified order" ? hiddenOrder : reply,
-          source,
-          tokens?.input ?? 0,
-          tokens?.output ?? 0,
-        ],
-      );
-    await client.query("UPDATE conversations SET state=$1,updated_at=now() WHERE id=$2", [
-      JSON.stringify({
-        draft: draft?.reschedule ? undefined : draft,
-        managed: rest.managed,
-        order,
-        orderExpires:
-          order && order !== "waiting" ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,
-        offer: rest.offer,
-        failures: failures ?? chat.state.failures,
-        booked,
-        staff,
-        needsReply: !!reason || forStaff || chat.state.needsReply,
-        waitingContact: !!(reason || chat.state.waitingContact) && (!contact || (!!input.details && !reason)),
-      }),
-      chat.id,
-    ]);
+    const state = {
+      draft: draft?.reschedule ? undefined : draft,
+      managed: rest.managed,
+      order,
+      orderExpires: order && order !== "waiting" ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,
+      offer: rest.offer,
+      failures: failures ?? chat.state.failures,
+      booked,
+      staff,
+      needsReply: !!reason || forStaff || chat.state.needsReply,
+      waitingContact: !!(reason || chat.state.waitingContact) && (!contact || (!!input.details && !reason)),
+    };
+    // Save both messages and the new state in one round trip. The first message of a
+    // brand-new chat is not visible to the summary subquery until this statement finishes.
+    const {
+      rows: [summary],
+    } = await client.query(
+      `WITH saved AS (
+        INSERT INTO messages(chat,role,body,source,input_tokens,output_tokens)
+        SELECT $1,role,body,source,input_tokens,output_tokens
+        FROM (VALUES
+          (1,'user',$2::text,NULL,0,0),
+          (2,'assistant',$3::text,$4::text,$5::int,$6::int)
+        ) AS turn(position,role,body,source,input_tokens,output_tokens)
+        WHERE body IS NOT NULL ORDER BY position
+      ), notified AS (
+        UPDATE handoffs SET updated_at=now() WHERE chat=$1 AND $3 IS NULL
+      )
+      UPDATE conversations SET state=$7,updated_at=now() WHERE id=$1
+      RETURNING id, updated_at AS updated,
+        left(coalesce((SELECT body FROM messages WHERE chat=$1 AND role='user' ORDER BY id LIMIT 1),$2),80) AS title,
+        EXISTS(SELECT 1 FROM handoffs WHERE chat=$1) AS office`,
+      [
+        chat.id,
+        userMessage,
+        forStaff ? null : source === "Verified order" ? hiddenOrder : reply,
+        source,
+        tokens?.input ?? 0,
+        tokens?.output ?? 0,
+        JSON.stringify(state),
+      ],
+    );
     await client.query("COMMIT");
     return {
       chat: chat.id as string,
+      summary: { ...summary, title: chatTitle(summary.title), booked, unread: 0 },
       userMessage,
       token,
       reply,

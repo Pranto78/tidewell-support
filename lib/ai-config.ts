@@ -51,6 +51,10 @@ export async function readConfig(client: Pool | PoolClient): Promise<Config> {
   const {
     rows: [row],
   } = await client.query("SELECT model, encrypted_key FROM ai_config WHERE id=1");
+  return configFromRow(row);
+}
+
+export function configFromRow(row?: { model: string | null; encrypted_key: Buffer | null }): Config {
   const selected = model.safeParse(row?.model ?? process.env.AI_MODEL).data ?? models[0];
   try {
     return {

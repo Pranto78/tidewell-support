@@ -193,7 +193,29 @@
   gap: var(--gap);
   max-width: 1580px;
   margin: auto;
-  animation: arrive 0.4s var(--curve);
+}
+.loading {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+  pointer-events: none;
+}
+.placeholder {
+  display: block;
+  border-radius: 7px;
+  background: linear-gradient(100deg,#eaf1ee 30%,#f6faf8 48%,#eaf1ee 66%);
+  background-size: 240% 100%;
+  animation: shimmer 1.5s linear infinite;
+}
+.placeholder + .placeholder {
+  margin-top: 8px;
+}
+.charts > .placeholder {
+  margin-top: 0;
+}
+@keyframes shimmer {
+  from {background-position: 120% 0;}
+  to {background-position: -120% 0;}
 }
 .metrics,
 .charts {
