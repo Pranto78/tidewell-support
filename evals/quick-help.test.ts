@@ -3,7 +3,7 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import { POST } from "../app/api/chat/route";
 import { immediate, quickAnswer } from "../lib/agent";
-import { eligible, readDraft, exclusion } from "../lib/booking";
+import { eligible, readDraft, exclusion, requestsVisit, visitDraft } from "../lib/booking";
 
 test("the current price list governs the visit fee", () => {
   const result = quickAnswer("How much is a visit?")!;
@@ -49,4 +49,46 @@ test("empty and oversized messages are rejected", async () => {
     );
     assert.equal(response.status, 400);
   }
+});
+
+test("repair requests with a deadline and booking questions start a visit", () => {
+  for (const message of [
+    "It's not freezing the foods inside i need to repair it by tomorrow",
+    "How can I make a booking?",
+    "How can make a book",
+    "Can you fix my fridge tomorrow?",
+    "I need it repaired",
+    "Please send someone",
+    "Book it",
+  ])
+    assert.equal(requestsVisit(message), true, message);
+  for (const message of [
+    "How much does a repair cost?",
+    "What do I need to book?",
+    "What is the booking policy?",
+    "Do you repair fridges?",
+    "How can I fix it myself?",
+    "Don't book anything",
+  ])
+    assert.equal(requestsVisit(message), false, message);
+});
+
+test("booking uses recent service details without reusing sensitive fields or a previous confirmation", () => {
+  const request = "It's not freezing the foods inside i need to repair it by tomorrow";
+  const draft = visitDraft(request, ["Freeze", "refrigerator"]);
+  assert.equal(draft.appliance, "refrigerator");
+  assert.equal(draft.day, "2026-12-02");
+  assert.equal(draft.fault, "not freezing");
+  assert.equal(draft.confirm, undefined);
+  const shortcut = visitDraft("Book a repair visit", ["refrigerator", request]);
+  assert.deepEqual(shortcut, draft);
+  const changed = visitDraft("Book a dishwasher", ["refrigerator", "not cooling"]);
+  assert.equal(changed.appliance, "dishwasher");
+  assert.equal(changed.fault, undefined);
+  assert.equal(visitDraft("Book a repair visit", ["washer", "Cancel"]).appliance, undefined);
+  assert.equal(
+    visitDraft("Book a repair visit", ["Check this visit · 5550101234 · fridge"]).phone,
+    undefined,
+  );
+  assert.equal(visitDraft("tomorrow", [], { confirm: "expired" }).confirm, undefined);
 });

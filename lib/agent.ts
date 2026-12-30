@@ -1,7 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { topics } from "./knowledge";
-import { appliances, booking, exclusion, readDraft, type Draft, type Details } from "./booking";
+import {
+  appliances,
+  booking,
+  exclusion,
+  readDraft,
+  requestsVisit,
+  visitDraft,
+  type Draft,
+  type Details,
+} from "./booking";
 import { emailPattern, lookup, orderPattern, verifyPrompt } from "./lookup";
 import { answerWithDocs } from "./retrieval";
 
@@ -177,7 +186,8 @@ async function decide(
     return { ...state, reply: social + reminder };
   }
   if (
-    /^(?:yes[,.! ]*)?(?:confirm(?: (?:my |the )?(?:booking|visit))?|book it)[.! ]*$/i.test(message) ||
+    /^(?:yes[,.! ]*)?confirm(?: (?:my |the )?(?:booking|visit))?[.! ]*$/i.test(message) ||
+    (state.draft?.confirm && /^book it[.! ]*$/i.test(message)) ||
     (state.draft?.confirm &&
       /^yes[.! ]*$/i.test(message) &&
       history.at(-1)?.body.includes("Please confirm this visit")) ||
@@ -290,20 +300,23 @@ async function decide(
       reply: "I can’t confirm installation services from our documents.",
       reason: "Unanswered question",
     };
+  const startVisit = () => {
+    const recent = history.filter((turn) => turn.role === "user").map((turn) => turn.body);
+    return booking(client, chat, visitDraft(message, recent, state.draft));
+  };
   if (
-    /^(?!.*\b(?:policy|rules|what|how|when|requirements?|information|before|cost|price)\b).*\b(?:book|schedule|reserve|arrange)\b|need (?:a |an )?(?:visit|appointment|technician)|availability|available slots/i.test(
-      message,
-    ) ||
+    requestsVisit(message) ||
     (state.draft &&
-      /dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer/i.test(message))
+      /\b(?:dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer)\b/i.test(
+        message,
+      ))
   )
-    return booking(client, chat, readDraft(message, state.draft));
+    return startVisit();
 
   try {
     const response = await answerWithDocs(client, message, history);
     const { action, answer, source, tokens } = response;
-    if (action === "booking")
-      return { ...(await booking(client, chat, readDraft(message, state.draft))), tokens };
+    if (action === "booking") return { ...(await startVisit()), tokens };
     if (action === "order") return { reply: verifyPrompt, order: "waiting", tokens };
     if (action === "clarify") return { reply: answer, tokens };
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
@@ -359,7 +372,9 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
     const greet = greeting.test(input.message) && source?.endsWith(".md") && source !== safety && !reason;
     let reply = greet && !greeting.test(rest.reply) ? "Hi! " + rest.reply : rest.reply;
     const contact =
-      input.message.match(emailPattern)?.[0] || input.message.match(contactPattern)?.[0]?.trim();
+      input.details?.phone ||
+      input.message.match(emailPattern)?.[0] ||
+      input.message.match(contactPattern)?.[0]?.trim();
     if (reason) {
       const context = history
         .slice(-3)
@@ -386,7 +401,7 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
         office +
         "." +
         (contact ? "" : " Please share your name and phone or email for a reply.");
-    } else if (chat.state.waitingContact && contact) {
+    } else if (chat.state.waitingContact && contact && !input.details) {
       await client.query("UPDATE handoffs SET contact=$1,updated_at=now() WHERE chat=$2", [
         input.message.slice(0, 250),
         chat.id,
@@ -403,7 +418,7 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
         order,
         failures: failures ?? chat.state.failures,
         booked,
-        waitingContact: !!(reason || chat.state.waitingContact) && !contact,
+        waitingContact: !!(reason || chat.state.waitingContact) && (!contact || (!!input.details && !reason)),
       }),
       chat.id,
     ]);

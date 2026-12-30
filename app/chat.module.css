@@ -140,21 +140,27 @@
 .panel[data-welcome="true"] .actions {
   margin-top: 26px;
 }
-.actions button:first-child {
+.actions button[type="button"] {
   border: 1px solid #e1e8e4;
   padding: 8px 12px;
   font-size: 0.835rem;
   font-weight: 550;
   color: #3e5d54;
   border-radius: 22px;
-  margin-right: auto;
 }
-.actions button:first-child:hover {
+.actions button.book {
+  color: var(--pine);
+  background: var(--mint);
+  border-color: #c2e4d6;
+}
+.actions button[type="button"]:hover {
   background: var(--mint);
   color: var(--teal);
   border-color: #bedace;
 }
 .actions button:last-child {
+  margin-left: auto;
+  flex-shrink: 0;
   height: 40px;
   width: 40px;
   border-radius: 50%;
@@ -517,6 +523,16 @@
   .form select {
     padding: 8px;
   }
+  .actions {
+    gap: 6px;
+  }
+  .actions button[type="button"] {
+    padding: 8px;
+    gap: 5px;
+  }
+  .actions:has(.book) small {
+    display: none;
+  }
   .panel:has(.form) .compose {
     display: flex;
     align-items: center;
@@ -563,6 +579,9 @@
   }
 }
 @media (max-width: 375px) {
+  .actions:has(.book) span {
+    display: none;
+  }
   .form label:has(input[type="date"]),
   .form label:has(input[type="date"]) + label {
     grid-column: 1/-1;

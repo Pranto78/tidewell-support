@@ -107,6 +107,21 @@ export function describe(d: Details) {
   );
 }
 
+// A request to arrange service can include a fault and deadline in the same message.
+export function requestsVisit(text: string) {
+  const information =
+    /\b(?:prices?|costs?|fees?|quote|policy|rules|requirements?|before booking|what .*need to book|how much|how (?:do|can) i (?:fix|repair))\b/i;
+  const otherIntent =
+    /\b(?:(?:don['’]t|do not) (?:want|book|need)|cancel|reschedule|existing booking|my booking (?:status|number))\b/i;
+  if (information.test(text) || otherIntent.test(text)) return false;
+  if (/\b(?:book|booking|schedule|reserve|arrange|availability|available slots?)\b/i.test(text)) return true;
+  const service =
+    /\b(?:repair(?:ed|s)?|fix(?:ed)?|visit|appointment|technician|come (?:out|over)|send someone)\b/i;
+  const request = /\b(?:need(?:s)?|want|please|would like|i['’]d like|can you send|could you send)\b/i;
+  const time = /\b(?:today|tomorrow|same.day|morning|afternoon|evening|dec(?:ember)?|asap|urgent(?:ly)?)\b/i;
+  return service.test(text) && (request.test(text) || time.test(text));
+}
+
 export function readDraft(text: string, previous: Draft = {}) {
   const draft = { ...previous };
   delete draft.confirm;
@@ -118,6 +133,11 @@ export function readDraft(text: string, previous: Draft = {}) {
       /dryer|oven|cooktop|microwave/.test(appliances[type]) && !/electric|built[- ]?in/i.test(text)
         ? undefined
         : appliances[type];
+  if (type >= 0 && previous.appliance && draft.appliance !== previous.appliance) delete draft.fault;
+  const fault = text.match(
+    /\b(?:(?:not|isn['’]t|stopped|won['’]t|doesn['’]t) (?:cool(?:ing)?|freez(?:e|ing)|drain(?:ing)?|heat(?:ing)?|spin(?:ning)?|start(?:ing)?|work(?:ing)?|turn(?:ing)? on)|too warm|freezing food|no power|making (?:a )?(?:loud |strange )?noise)\b/i,
+  );
+  if (fault) draft.fault = fault[0];
   const day = text.match(/\b(?:dec(?:ember)?\s+(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)?\s+dec(?:ember)?)/i);
   const date = text.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
   if (date) draft.day = date;
@@ -129,6 +149,27 @@ export function readDraft(text: string, previous: Draft = {}) {
   );
   if (index >= 0) draft.window = windows[index];
   return draft;
+}
+
+// Carry only the appliance, symptom and requested timing into a new form. Never copy old contact or verification details.
+export function visitDraft(text: string, recent: string[], previous?: Draft) {
+  if (previous) return readDraft(text, previous);
+  let context: Draft = {};
+  for (const turn of recent) {
+    if (/^(?:cancel|never ?mind|stop|confirm booking)\b|·|\bTW[- ]?\d{4}\b/i.test(turn) || exclusion(turn)) {
+      context = {};
+      continue;
+    }
+    const { appliance, fault, day, window } = readDraft(turn, context);
+    context = {};
+    if (appliance) context.appliance = appliance;
+    if (fault) context.fault = fault;
+    if (requestsVisit(turn)) {
+      if (day) context.day = day;
+      if (window) context.window = window;
+    }
+  }
+  return readDraft(text, context);
 }
 
 function display(day: string) {
@@ -167,7 +208,10 @@ export async function booking(
   if (!address || !appliance)
     return {
       reply:
-        "Please fill in the visit details below. We need the full address and appliance to check availability. We service electric dryers, ovens and cooktops, and built-in microwaves only.",
+        "I can check availability for " +
+        (appliance ? "your " + appliance : "a repair visit") +
+        (day ? " on " + display(day) : "") +
+        ". Complete the form below and select Check availability. You’ll review the visit before confirming.",
       draft,
     };
 
@@ -179,8 +223,7 @@ export async function booking(
         .filter(
           (place) =>
             !rows.some(
-              (r) =>
-                r.day === date && r.window_label === label && r.technician === tech && r.place === place,
+              (r) => r.day === date && r.window_label === label && r.technician === tech && r.place === place,
             ),
         )
         .map((place) => ({ tech, place })),

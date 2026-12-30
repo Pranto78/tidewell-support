@@ -52,6 +52,12 @@ async function cases(pool: Pool): Promise<Case[]> {
         ["Freeze", [/freezer/i, /refrigerator/i]],
         ["refrigerator", [/refrigerator/i, /\?/], /office|freezer|phone|email/i],
         ["not cooling", [/seal/i, /vent/i], /office|freezer/i],
+        [
+          "It's not freezing the foods inside i need to repair it by tomorrow",
+          [/refrigerator/i, /2 December 2026/i, /check availability/i],
+          /office|booked|guarantee/i,
+        ],
+        ["Cancel", [/cleared/i]],
         ["I saw a blog. Can I book a visit to Dunmore?", [/no longer|don.t|outside/i]],
       ],
     ],

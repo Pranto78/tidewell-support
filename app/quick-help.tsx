@@ -23,11 +23,12 @@ import {
   X,
 } from "lucide-react";
 
+const bookVisit = "Book a repair visit";
 const shortcuts = [
   { label: "Visit prices", message: "How much is a visit?", Icon: Tag },
   { label: "Service areas", message: "Do you cover my area?", Icon: MapPin },
   { label: "Order status", message: "Check my order status", Icon: PackageSearch },
-  { label: "Book a repair", message: "Book a repair visit", Icon: CalendarCheck2 },
+  { label: "Book a repair", message: bookVisit, Icon: CalendarCheck2 },
 ];
 
 function Reply({ message }: { message: Message }) {
@@ -335,7 +336,7 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
                       <input name="fault" required minLength={3} maxLength={300} defaultValue={draft.fault} />
                     </label>
                     <label>
-                      Date in December
+                      Date in December 2026
                       <input
                         type="date"
                         name="day"
@@ -399,7 +400,18 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
             }}
           />
           <div className={styles.actions}>
-            <button type="button" onClick={() => send("Speak to a person")} disabled={busy}>
+            {!welcome && !draft && (
+              <button className={styles.book} type="button" onClick={() => send(bookVisit)} disabled={busy}>
+                <CalendarCheck2 size={16} />
+                Book a repair
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Ask the office"
+              onClick={() => send("Speak to a person")}
+              disabled={busy}
+            >
               <Headset size={16} />
               <span>Ask the office</span>
             </button>
