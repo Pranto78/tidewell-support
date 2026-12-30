@@ -55,7 +55,9 @@ export default async function Dashboard({
         left((array_agg(body ORDER BY id DESC) FILTER (WHERE role='user'))[1],180) AS preview
         FROM messages WHERE chat=c.id) m ON true ORDER BY c.updated_at DESC`),
     pool.query<Entry>(
-      `SELECT chat AS id,updated_at AS updated,reason,summary,contact FROM handoffs ORDER BY updated_at DESC`,
+      `SELECT h.chat AS id,h.updated_at AS updated,h.reason,h.summary,h.contact,
+        CASE WHEN coalesce((c.state->>'needsReply')::boolean,true) THEN 'Needs reply' ELSE 'Replied' END AS status
+      FROM handoffs h JOIN conversations c ON c.id=h.chat ORDER BY h.updated_at DESC`,
     ),
     pool.query<Entry>(`SELECT chat AS id,id AS visit,created_at AS updated,customer,technician
       FROM visits WHERE chat IS NOT NULL ORDER BY visit_day,window_label`),

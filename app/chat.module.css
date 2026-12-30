@@ -1,3 +1,46 @@
+.app {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.lead {
+  margin-right: auto;
+}
+.header .menu {
+  display: none;
+  position: relative;
+  padding: 9px;
+}
+.menu i {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: #d9553f;
+}
+.live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 4px 0 10px;
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--pine);
+}
+.staff {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+  background: #fff1da;
+  color: #985609;
+  font-weight: 700;
+}
 .page {
   height: 100dvh;
   display: flex;
@@ -517,7 +560,15 @@
 .error button {
   font-weight: 650;
 }
+@media (max-width: 920px) {
+  .header .menu {
+    display: inline-flex;
+  }
+}
 @media (max-width: 660px) {
+  .header .lead {
+    gap: 8px;
+  }
   .panel {
     width: 94%;
   }

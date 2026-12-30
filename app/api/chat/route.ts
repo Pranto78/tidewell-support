@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { historyFor, runTurn } from "@/lib/agent";
+import { runTurn } from "@/lib/agent";
 import { describe } from "@/lib/booking";
+import { forgetChat, listChats, openChat } from "@/lib/chats";
 import { db } from "@/lib/db";
 import { formSchema } from "@/lib/visit-rules";
 
@@ -10,10 +11,12 @@ const requestBody = z.object({
   message: z.string().trim().min(1).max(1000),
   details: formSchema.optional(),
   confirmation: z.uuid().optional(),
+  chat: z.uuid().optional(),
 });
 const secure = process.env.NODE_ENV === "production";
 const name = secure ? "__Host-tidewell-chat" : "tidewell-chat";
-const options = { path: "/", httpOnly: true, secure, sameSite: "strict", maxAge: 3600 } as const;
+const options = { path: "/", httpOnly: true, secure, sameSite: "strict", maxAge: 30 * 24 * 3600 } as const;
+const chatId = (request: NextRequest) => z.uuid().safeParse(request.nextUrl.searchParams.get("chat")).data;
 const failure = () =>
   NextResponse.json(
     { error: "I couldn’t save your request. Please retry or call (555) 010-0100." },
@@ -23,29 +26,28 @@ const failure = () =>
 export async function GET(request: NextRequest) {
   const token = request.cookies.get(name)?.value;
   try {
-    return NextResponse.json(token ? await historyFor(db(), token) : { messages: [] }, {
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    const id = chatId(request);
+    // Open first so its replies are already marked as read in the list.
+    const chat = token && id ? await openChat(db(), token, id) : undefined;
+    const chats = token ? await listChats(db(), token) : [];
+    return NextResponse.json({ chats, chat }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return failure();
   }
 }
 
+// Removes a chat from this browser. The office keeps its record.
 export async function DELETE(request: NextRequest) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return new Response(null, { status: 403 });
   const token = request.cookies.get(name)?.value;
-  if (token) {
-    try {
-      await db().query("UPDATE conversations SET guest_hash=gen_random_uuid()::text WHERE guest_hash=$1", [
-        createHash("sha256").update(token).digest("hex"),
-      ]);
-    } catch {
-      return failure();
-    }
+  const id = chatId(request);
+  if (!id) return new Response(null, { status: 400 });
+  try {
+    if (token) await forgetChat(db(), token, id);
+  } catch {
+    return failure();
   }
-  const response = NextResponse.json({ messages: [] });
-  response.cookies.set(name, "", { ...options, maxAge: 0 });
-  return response;
+  return new Response(null, { status: 204 });
 }
 
 export async function POST(request: NextRequest) {
@@ -82,12 +84,14 @@ export async function POST(request: NextRequest) {
         { error: "Please wait a minute before sending another message." },
         { status: 429 },
       );
-    const result = await runTurn(db(), input.data, request.cookies.get(name)?.value);
+    const result = await runTurn(db(), input.data, request.cookies.get(name)?.value, input.data.chat);
     const response = NextResponse.json({
+      chat: result.chat,
       reply: result.reply,
       source: result.source,
       draft: result.draft,
       booked: result.booked,
+      staff: result.staff,
       message: input.data.message,
     });
     response.cookies.set(name, result.token, options);

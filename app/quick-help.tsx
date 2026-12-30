@@ -2,15 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Draft } from "@/lib/visit-rules";
-import type { Message } from "@/lib/agent";
+import type { ChatSummary, Message, OpenChat } from "@/lib/chats";
 import styles from "./chat.module.css";
 
 import Brand, { Mark } from "./brand";
+import ChatList from "./chat-list";
 import ReplyText from "./reply-text";
 import VisitForm from "./visit-form";
 import {
   ArrowUp,
   ArrowUpRight,
+  Bot,
   CalendarCheck2,
   Check,
   Copy,
@@ -18,6 +20,7 @@ import {
   Headset,
   MapPin,
   PackageSearch,
+  PanelLeft,
   Phone,
   SquarePen,
   Tag,
@@ -25,6 +28,8 @@ import {
 } from "lucide-react";
 
 const bookVisit = "Book a repair visit";
+const resume = "Back to the assistant";
+const openKey = "tidewell-open-chat";
 const shortcuts = [
   { label: "Visit prices", message: "How much is a visit?", Icon: Tag },
   { label: "Service areas", message: "Do you cover my area?", Icon: MapPin },
@@ -59,9 +64,15 @@ function Reply({ message }: { message: Message }) {
   const source = message.source?.split("/").pop()?.replace(".md", "").replaceAll("-", " ");
   return (
     <article className={styles.bot}>
-      <Mark size={31} />
+      {message.role === "staff" ? (
+        <span className={styles.staff} aria-hidden="true">
+          L
+        </span>
+      ) : (
+        <Mark size={31} />
+      )}
       <div>
-        <strong>Tidewell</strong>
+        <strong>{message.role === "staff" ? "Lena from the office" : "Tidewell"}</strong>
         <ReplyText body={message.body} />
         <div className={styles.source}>
           {source && (
@@ -110,10 +121,20 @@ function Sunrise() {
   );
 }
 
+async function load(id?: string | null, signal?: AbortSignal) {
+  const response = await fetch("/api/chat" + (id ? "?chat=" + id : ""), { signal, cache: "no-store" });
+  if (!response.ok) throw Error();
+  return (await response.json()) as { chats: ChatSummary[]; chat?: OpenChat };
+}
+
 export default function QuickHelp() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState<Draft>();
   const [booked, setBooked] = useState(false);
+  const [staff, setStaff] = useState(false);
+  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [current, setCurrent] = useState<string>();
+  const [listShown, setListShown] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
@@ -129,24 +150,60 @@ export default function QuickHelp() {
     }
   }, [text]);
 
+  function show(chat?: OpenChat) {
+    setCurrent(chat?.id);
+    setMessages(chat?.messages ?? []);
+    setDraft(chat?.draft);
+    setBooked(!!chat?.booked);
+    setStaff(!!chat?.staff);
+    setEditing(false);
+    setRetry(undefined);
+    setError("");
+    if (chat) sessionStorage.setItem(openKey, chat.id);
+    else sessionStorage.removeItem(openKey);
+  }
+
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/chat", { signal: controller.signal, cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) throw Error();
-        const data = await res.json();
-        setMessages(data.messages);
-        setDraft(data.draft);
-        setBooked(!!data.booked);
+    // A refresh returns to the chat that was open in this tab.
+    load(sessionStorage.getItem(openKey), controller.signal)
+      .then((data) => {
+        setChats(data.chats);
+        if (data.chat) show(data.chat);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError("Couldn’t load the earlier chat. Try refreshing.");
+        if (!controller.signal.aborted) setError("Couldn’t load your earlier chats. Try refreshing.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
   }, []);
+
+  // Look for office replies while a chat is with staff and the page is visible.
+  const waiting = chats.some((chat) => chat.office);
+  useEffect(() => {
+    if (!waiting || busy) return;
+    const controller = new AbortController();
+    const check = () => {
+      if (document.hidden) return;
+      load(current, controller.signal)
+        .then(({ chats, chat }) => {
+          setChats(chats);
+          if (!chat) return;
+          setStaff(chat.staff);
+          setMessages((shown) => (chat.messages.length > shown.length ? chat.messages : shown));
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(check, 8000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [waiting, busy, current]);
 
   useEffect(() => {
     const panel = log.current;
@@ -173,7 +230,7 @@ export default function QuickHelp() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, ...extra }),
+        body: JSON.stringify({ message, chat: current, ...extra }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -184,8 +241,15 @@ export default function QuickHelp() {
       setMessages((prev) => [
         ...prev,
         { role: "user", body: data.message },
-        { role: "assistant", body: data.reply, source: data.source },
+        // Staff answer later, so a message to them has no instant reply.
+        ...(data.reply ? [{ role: "assistant" as const, body: data.reply, source: data.source }] : []),
       ]);
+      setCurrent(data.chat);
+      setStaff(data.staff);
+      sessionStorage.setItem(openKey, data.chat);
+      load()
+        .then((latest) => setChats(latest.chats))
+        .catch(() => {});
       setDraft(data.draft);
       setBooked(!!data.booked);
       if (data.draft && innerWidth <= 720) input.current?.blur();
@@ -201,171 +265,232 @@ export default function QuickHelp() {
     }
   }
 
-  async function reset() {
+  function newChat() {
+    show();
+    setText("");
+    setListShown(false);
+  }
+
+  async function openChat(id: string) {
+    setListShown(false);
+    if (id === current) return;
     setBusy(true);
     try {
-      const response = await fetch("/api/chat", { method: "DELETE" });
-      if (!response.ok) throw Error();
-      setMessages([]);
-      setRetry(undefined);
+      const data = await load(id);
+      setChats(data.chats);
+      show(data.chat);
       setText("");
-      setDraft(undefined);
-      setBooked(false);
-      setError("");
-      setEditing(false);
     } catch {
-      setError("Couldn’t start a new chat. Try again.");
+      setError("Couldn’t open that chat. Try again.");
     } finally {
       setBusy(false);
     }
   }
 
+  async function removeChat(id: string) {
+    if (!confirm("Remove this chat from your browser? You won’t be able to open it again.")) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/chat?chat=" + id, { method: "DELETE" });
+      if (!response.ok) throw Error();
+      setChats((all) => all.filter((chat) => chat.id !== id));
+      if (id === current) show();
+    } catch {
+      setError("Couldn’t remove that chat. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const unread = chats.reduce((total, chat) => total + chat.unread, 0);
   const welcome = !messages.length && !pending;
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <Brand />
-        <div>
-          <a href="tel:+15550100100" aria-label="Call the office at (555) 010-0100">
-            <Phone size={17} />
-            <span>(555) 010-0100</span>
-          </a>
-          {!welcome && (
-            <button type="button" disabled={busy} onClick={reset}>
-              <SquarePen size={16} />
-              New chat
-            </button>
-          )}
-        </div>
-      </header>
-      <main className={styles.panel} data-welcome={welcome} aria-label="Tidewell customer chat">
-        {welcome ? (
-          <div className={styles.welcome}>
-            <Sunrise />
-            <h1>
-              How can we <em>help?</em>
-            </h1>
-            <p>Ask about appliance repairs, pricing or a visit in Harlow Bay.</p>
-          </div>
-        ) : (
-          <div ref={log} className={styles.log} role="log" aria-live="polite">
-            {messages.map((item, i) => (
-              <Reply message={item} key={i} />
-            ))}
-            {pending ? (
-              <>
-                <div className={styles.user}>{pending}</div>
-                <div className={styles.thinking} role="status">
-                  <Mark size={31} /> <span>Tidewell is typing</span>
-                  <i />
-                  <i />
-                  <i />
-                </div>
-              </>
-            ) : null}
-            <div hidden={!!pending} data-visit={draft && !pending ? "true" : undefined}>
-              {draft &&
-                (draft.confirm && !editing ? (
-                  <div className={styles.review}>
-                    <button
-                      disabled={busy}
-                      onClick={() => send("Confirm booking", { confirmation: draft.confirm })}
-                    >
-                      <CalendarCheck2 size={17} /> Confirm booking
-                    </button>
-                    <button disabled={busy} onClick={() => setEditing(true)}>
-                      Edit
-                    </button>
-                    <button disabled={busy} onClick={() => send("Cancel")}>
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <VisitForm
-                    draft={draft}
-                    busy={busy}
-                    onCheck={(details) => send("Check my visit details", { details })}
-                    onCancel={() => send("Cancel")}
-                  />
-                ))}
-            </div>
-          </div>
-        )}
-        {error && (
-          <div role="alert" className={styles.error}>
-            {error}
-            {retry && (
-              <button onClick={() => send(retry)} disabled={busy}>
-                Retry
-              </button>
-            )}
-            <button onClick={() => setError("")} aria-label="Dismiss error">
-              <X size={15} />
-            </button>
-          </div>
-        )}
-        <form
-          className={styles.compose}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send(text.trim());
-          }}
-        >
-          <textarea
-            aria-label="Message"
-            placeholder={welcome ? "What can we help you with?" : "Message Tidewell…"}
-            maxLength={1000}
-            value={text}
-            ref={input}
-            rows={1}
-            readOnly={busy}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <div className={styles.actions}>
-            {!welcome && !draft && !booked && (
-              <button className={styles.book} type="button" onClick={() => send(bookVisit)} disabled={busy}>
-                <CalendarCheck2 size={16} />
-                Book a repair
-              </button>
-            )}
+    <div className={styles.app}>
+      <ChatList
+        chats={chats}
+        current={current}
+        shown={listShown}
+        busy={busy}
+        onOpen={openChat}
+        onNew={newChat}
+        onRemove={removeChat}
+        onClose={() => setListShown(false)}
+      />
+      <div className={styles.page}>
+        <header className={styles.header}>
+          <div className={styles.lead}>
             <button
               type="button"
-              aria-label="Ask the office"
-              onClick={() => send("Speak to a person")}
-              disabled={busy}
+              className={styles.menu}
+              onClick={() => setListShown(true)}
+              aria-controls="chat-list"
+              aria-expanded={listShown}
+              aria-label={unread ? "Your chats, new reply from the office" : "Your chats"}
             >
-              <Headset size={16} />
-              <span>Ask the office</span>
+              <PanelLeft size={18} />
+              {unread > 0 && <i />}
             </button>
-            {text.length >= 850 && <small>{text.length}/1000</small>}
-            <button type="submit" aria-label="Send message" disabled={busy || !text.trim()}>
-              <ArrowUp size={21} />
-            </button>
+            <Brand />
           </div>
-        </form>
-        {welcome && (
-          <div className={styles.shortcuts}>
-            {shortcuts.map(({ label, message, Icon }) => (
-              <button key={label} disabled={busy} onClick={() => send(message)}>
-                <span>
-                  <Icon size={19} />
-                </span>
-                {label}
-                <ArrowUpRight size={15} />
+          <div>
+            <a href="tel:+15550100100" aria-label="Call the office at (555) 010-0100">
+              <Phone size={17} />
+              <span>(555) 010-0100</span>
+            </a>
+            {!welcome && (
+              <button type="button" disabled={busy} onClick={newChat}>
+                <SquarePen size={16} />
+                New chat
               </button>
-            ))}
+            )}
           </div>
-        )}
-      </main>
-      <footer className={styles.bottom}>
-        Tidewell AI assistant <span>·</span> Chats are saved for our support team.
-      </footer>
+        </header>
+        <main className={styles.panel} data-welcome={welcome} aria-label="Tidewell customer chat">
+          {welcome ? (
+            <div className={styles.welcome}>
+              <Sunrise />
+              <h1>
+                How can we <em>help?</em>
+              </h1>
+              <p>Ask about appliance repairs, pricing or a visit in Harlow Bay.</p>
+            </div>
+          ) : (
+            <div ref={log} className={styles.log} role="log" aria-live="polite">
+              {messages.map((item, i) => (
+                <Reply message={item} key={i} />
+              ))}
+              {pending ? (
+                <>
+                  <div className={styles.user}>{pending}</div>
+                  {!staff && (
+                    <div className={styles.thinking} role="status">
+                      <Mark size={31} /> <span>Tidewell is typing</span>
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                  )}
+                </>
+              ) : null}
+              <div hidden={!!pending} data-visit={draft && !pending ? "true" : undefined}>
+                {draft &&
+                  (draft.confirm && !editing ? (
+                    <div className={styles.review}>
+                      <button
+                        disabled={busy}
+                        onClick={() => send("Confirm booking", { confirmation: draft.confirm })}
+                      >
+                        <CalendarCheck2 size={17} /> Confirm booking
+                      </button>
+                      <button disabled={busy} onClick={() => setEditing(true)}>
+                        Edit
+                      </button>
+                      <button disabled={busy} onClick={() => send("Cancel")}>
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <VisitForm
+                      key={current}
+                      draft={draft}
+                      busy={busy}
+                      onCheck={(details) => send("Check my visit details", { details })}
+                      onCancel={() => send("Cancel")}
+                    />
+                  ))}
+              </div>
+            </div>
+          )}
+          {error && (
+            <div role="alert" className={styles.error}>
+              {error}
+              {retry && (
+                <button onClick={() => send(retry)} disabled={busy}>
+                  Retry
+                </button>
+              )}
+              <button onClick={() => setError("")} aria-label="Dismiss error">
+                <X size={15} />
+              </button>
+            </div>
+          )}
+          {staff && (
+            <p className={styles.live}>
+              <Headset size={15} /> You’re chatting with the office. Replies will appear here.
+            </p>
+          )}
+          <form
+            className={styles.compose}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(text.trim());
+            }}
+          >
+            <textarea
+              aria-label="Message"
+              placeholder={
+                welcome ? "What can we help you with?" : staff ? "Message the office…" : "Message Tidewell…"
+              }
+              maxLength={1000}
+              value={text}
+              ref={input}
+              rows={1}
+              readOnly={busy}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <div className={styles.actions}>
+              {!welcome && !draft && !booked && !staff && (
+                <button className={styles.book} type="button" onClick={() => send(bookVisit)} disabled={busy}>
+                  <CalendarCheck2 size={16} />
+                  Book a repair
+                </button>
+              )}
+              {staff ? (
+                <button type="button" aria-label={resume} onClick={() => send(resume)} disabled={busy}>
+                  <Bot size={16} />
+                  <span>{resume}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Ask the office"
+                  onClick={() => send("Speak to a person")}
+                  disabled={busy}
+                >
+                  <Headset size={16} />
+                  <span>Ask the office</span>
+                </button>
+              )}
+              {text.length >= 850 && <small>{text.length}/1000</small>}
+              <button type="submit" aria-label="Send message" disabled={busy || !text.trim()}>
+                <ArrowUp size={21} />
+              </button>
+            </div>
+          </form>
+          {welcome && (
+            <div className={styles.shortcuts}>
+              {shortcuts.map(({ label, message, Icon }) => (
+                <button key={label} disabled={busy} onClick={() => send(message)}>
+                  <span>
+                    <Icon size={19} />
+                  </span>
+                  {label}
+                  <ArrowUpRight size={15} />
+                </button>
+              ))}
+            </div>
+          )}
+        </main>
+        <footer className={styles.bottom}>
+          Tidewell AI assistant <span>·</span> Your chats stay in this browser and are saved for our support
+          team.
+        </footer>
+      </div>
     </div>
   );
 }

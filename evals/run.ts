@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import { db } from "../lib/db";
-import { runTurn, type Input } from "../lib/agent";
+import { resumePhrase, runTurn, type Input } from "../lib/agent";
+import { forgetChat, listChats, openChat, replyAsStaff } from "../lib/chats";
 import { importData } from "../scripts/import-data";
 
 const visit: Input = {
@@ -159,7 +160,12 @@ async function checkLastPlace(pool: Pool) {
   const ids: string[] = [];
   const input = {
     ...visit,
-    details: { ...visit.details!, address: "14 Sample Road", area: "Fenwick", window: "12:00-16:00" as const },
+    details: {
+      ...visit.details!,
+      address: "14 Sample Road",
+      area: "Fenwick",
+      window: "12:00-16:00" as const,
+    },
   };
   try {
     const guests = [];
@@ -171,7 +177,7 @@ async function checkLastPlace(pool: Pool) {
     }
     const confirmed = await Promise.all(
       guests.map((g) =>
-        runTurn(pool, { message: "Confirm booking", confirmation: g.draft?.confirm }, g.token),
+        runTurn(pool, { message: "Confirm booking", confirmation: g.draft?.confirm }, g.token, g.chat),
       ),
     );
     assert.equal(confirmed.filter((r) => r.reply.includes("is booked")).length, 1);
@@ -189,14 +195,14 @@ async function checkLastPlace(pool: Pool) {
 // A customer returns in a new chat with the ID from the confirmation.
 async function checkTracking(pool: Pool) {
   const ids: string[] = [];
-  const ask = async (input: Input, token?: string) => {
-    const turn = await runTurn(pool, input, token);
+  const ask = async (input: Input, from?: { token: string; chat: string }) => {
+    const turn = await runTurn(pool, input, from?.token, from?.chat);
     ids.push(turn.chat);
     return turn;
   };
   try {
     const review = await ask(visit);
-    const booked = await ask({ message: "Confirm booking" }, review.token);
+    const booked = await ask({ message: "Confirm booking" }, review);
     const id = booked.reply.match(/TW-\d{4}/)![0];
     const wrong = await ask({ message: id + " 0000" });
     assert.match(wrong.reply, /couldn.t verify/);
@@ -204,9 +210,53 @@ async function checkTracking(pool: Pool) {
     const found = await ask({ message: id + " 1234" });
     assert.match(found.reply, /Scheduled\nWhen · Thursday 3 December, 08:00-12:00/);
     const second = await ask({ ...visit, details: { ...visit.details!, day: "2026-12-04" } });
-    const other = await ask({ message: "Confirm booking" }, second.token);
+    const other = await ask({ message: "Confirm booking" }, second);
     assert.notEqual(other.reply.match(/TW-\d{4}/)![0], id);
     console.log("PASS separate new booking tracking check");
+  } finally {
+    await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);
+  }
+}
+
+// Chats belong to one browser. Staff answer handoffs there and the assistant steps back.
+async function checkOffice(pool: Pool) {
+  const ids: string[] = [];
+  const ask = async (message: string, from?: { token: string; chat?: string }) => {
+    const turn = await runTurn(pool, { message }, from?.token, from?.chat);
+    ids.push(turn.chat);
+    return turn;
+  };
+  try {
+    const first = await ask("Speak to a person");
+    const { token, chat } = first;
+    const second = await ask("Hi", { token });
+    const stranger = await ask("Hi");
+    assert.notEqual(second.chat, chat);
+    assert.deepEqual((await listChats(pool, token)).map((c) => c.id).sort(), [chat, second.chat].sort());
+    assert.deepEqual(
+      (await listChats(pool, stranger.token)).map((c) => c.id),
+      [stranger.chat],
+    );
+    assert.equal(await openChat(pool, stranger.token, chat), undefined);
+    const intruder = await ask("Hi", { token: stranger.token, chat });
+    assert.notEqual(intruder.chat, chat, "Another browser cannot write to the chat");
+
+    assert.equal(await replyAsStaff(pool, second.chat, "Hello"), false, "Only handoffs accept replies");
+    assert.equal(await replyAsStaff(pool, chat, "Lena here. How can I help?"), true);
+    const unread = async () => (await listChats(pool, token)).find((c) => c.id === chat)!.unread;
+    assert.equal(await unread(), 1);
+    assert.equal((await openChat(pool, token, chat))!.messages.at(-1)!.role, "staff");
+    assert.equal(await unread(), 0);
+
+    const answer = await ask("How much is a visit?", first);
+    assert.equal(answer.reply, "", "The assistant stays quiet while staff are in the chat");
+    assert.match((await ask("I smell gas", first)).reply, /911/);
+    assert.match((await ask(resumePhrase, first)).reply, /assistant/);
+    assert.match((await ask("How much is a visit?", first)).reply, /\$79/);
+
+    await forgetChat(pool, token, chat);
+    assert.equal(await openChat(pool, token, chat), undefined);
+    console.log("PASS separate browser privacy and staff reply check");
   } finally {
     await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);
   }
@@ -239,7 +289,12 @@ async function run() {
         previous = "";
       try {
         for (const [turn, expected, forbidden, count = 0] of turns) {
-          const result = await runTurn(pool, typeof turn === "string" ? { message: turn } : turn, token);
+          const result = await runTurn(
+            pool,
+            typeof turn === "string" ? { message: turn } : turn,
+            token,
+            chat,
+          );
           token = result.token;
           chat = result.chat;
           if (result.tokens) {
@@ -287,6 +342,7 @@ async function run() {
     if (!process.argv[2]) {
       await checkLastPlace(pool);
       await checkTracking(pool);
+      await checkOffice(pool);
     }
   } finally {
     await pool.end();

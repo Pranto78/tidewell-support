@@ -617,6 +617,11 @@
   font-size: 0.75rem;
   font-weight: 600;
 }
+.below {
+  display: flex;
+  width: fit-content;
+  margin-top: 6px;
+}
 .badge::before {
   content: "";
   width: 6px;
@@ -702,6 +707,72 @@
 }
 .threadBody article:has(img) p {
   background: #e6f5ef;
+}
+.threadBody article[data-role="staff"] p {
+  background: #fff4e2;
+}
+.reply {
+  position: sticky;
+  bottom: 0;
+  padding: 14px 24px 18px;
+  background: white;
+  border-top: 1px solid var(--line);
+}
+.reply label {
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+.reply div {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  margin: 7px 0 6px;
+}
+.reply textarea {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid #cedbd4;
+  border-radius: 12px;
+  resize: none;
+  line-height: 1.5;
+}
+.reply textarea:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px #08766516;
+}
+.reply button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--teal);
+  color: white;
+}
+.reply button:disabled {
+  background: #deebe6;
+  color: #577e75;
+  cursor: default;
+}
+.reply small {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.reply p {
+  color: #9d3930;
+  font-size: 0.84rem;
+}
+.owed {
+  min-width: 20px;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #d9553f;
+  color: white;
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 700;
+  text-align: center;
 }
 .note {
   padding: 16px 18px;

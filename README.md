@@ -1,6 +1,6 @@
 # Tidewell Support
 
-A Next.js and TypeScript support app for a fictional appliance repair company. Customers chat as guests. One staff member can read transcripts, review handoffs and see new bookings. All business dates use Tuesday 1 December 2026. Sessions and timestamps use real time.
+A Next.js and TypeScript support app for a fictional appliance repair company. Customers chat as guests, and each browser keeps its own list of chats. One staff member can read transcripts, answer handoffs and see new bookings. All business dates use Tuesday 1 December 2026. Sessions and timestamps use real time.
 
 ## Start on a new machine
 
@@ -35,7 +35,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 - Start with “Hi”, then ask “What types of products are there?” and “What about brands?” Check that the assistant explains the repair service without creating a handoff.
 - Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. Use the order email only for a row with no phone.
 - Choose **Book a repair**, fill in the form and click **Review my visit**. Check the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should show an error beside the visit window and offer other times. The confirmation gives an order ID such as TW-2001. Start a new chat, choose **Order status** and enter that ID with the last four phone digits to track it. Choosing **Other** and typing a neighbourhood outside the service area should also show an error.
-- Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation.
+- Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation. Reply from the handoff. Within about 8 seconds the customer’s chat list shows a red badge, and the reply appears in that chat. The assistant then stays quiet until the customer chooses **Back to the assistant**.
 - The demo stores transcripts. Use fictional details. There are no outgoing messages, actual technician dispatches or payments.
 
 ## Verify
@@ -44,13 +44,13 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 | --- | --- |
 | `npm test` | Offline API, retrieval, conversation, booking, safety and authentication tests |
 | `npm run check:data` | Local CSV totals and status normalization |
-| `npm run evals` | 20 scripted conversations plus a separate simultaneous booking check |
+| `npm run evals` | 20 scripted conversations plus separate checks for simultaneous bookings, order tracking, browser privacy and staff replies |
 | `npm run evals -- 4` | One scenario by number |
 | `npm run lint` and `npm run build` | Lint, type checks and production build |
 
 The evaluation runner checks the connected database name, imports the supplied fixtures, calls the same server function used by chat, checks replies and database effects, and removes its own chats. It needs a working Groq key. It exits unsuccessfully if a check fails. Test cases and expectations are in [evals/run.ts](evals/run.ts).
 
-The latest full local run passed **20/20** and the concurrent booking check. Six turns used Groq, including questions about products, brands and refrigerator troubleshooting. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
+A full local run needs about six Groq requests. The free plan allows 100 requests a day, and cases that need the model fail once that is used up. The latest run with quota available passed **20/20**. Six turns used Groq, including questions about products, brands and refrigerator troubleshooting. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
 
 ## Deploy
 

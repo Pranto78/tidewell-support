@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { cookieName, cookieOptions, signIn, signOut } from "@/lib/staff";
+import { cookieName, cookieOptions, sameOrigin, signIn, signOut } from "@/lib/staff";
 
 const credentials = z.object({
   email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
@@ -18,11 +18,7 @@ function back(error?: "invalid" | "limited" | "unavailable") {
 }
 
 export async function POST(request: NextRequest) {
-  const scheme = cookieOptions.secure ? "https:" : request.nextUrl.protocol;
-  const host = request.headers.get("host");
-  if (!host || request.headers.get("origin") !== `${scheme}//${host}`) {
-    return new Response(null, { status: 403 });
-  }
+  if (!sameOrigin(request)) return new Response(null, { status: 403 });
   const type = request.headers.get("content-type")?.split(";")[0];
   if (type !== "application/x-www-form-urlencoded") return new Response(null, { status: 415 });
   const size = Number(request.headers.get("content-length"));

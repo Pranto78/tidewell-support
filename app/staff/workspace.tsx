@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -20,6 +20,7 @@ import {
   PanelLeft,
   RefreshCw,
   Search,
+  SendHorizontal,
   SlidersHorizontal,
   UserRound,
   X,
@@ -47,6 +48,64 @@ function Pending() {
   return pending ? <LoaderCircle size={16} className="spinning" /> : null;
 }
 
+function ReplyBox({ chat, onSent }: { chat: string; onSent: () => void }) {
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (sending || !body.trim()) return;
+    setSending(true);
+    setError("");
+    try {
+      const response = await fetch("/staff/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat, body }),
+      });
+      if (!response.ok) {
+        setError((await response.json()).error);
+        return;
+      }
+      setBody("");
+      onSent();
+    } catch {
+      setError("The reply wasn’t sent. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <form className={css.reply} onSubmit={send}>
+      <label htmlFor="staff-reply">Reply to customer</label>
+      <div>
+        <textarea
+          id="staff-reply"
+          rows={2}
+          maxLength={1000}
+          value={body}
+          placeholder="Write a reply…"
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        <button aria-label="Send reply" disabled={sending || !body.trim()}>
+          {sending ? <LoaderCircle size={18} className="spinning" /> : <SendHorizontal size={18} />}
+        </button>
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        <small>It appears in the customer’s chat. The assistant stays quiet once you reply.</small>
+      )}
+    </form>
+  );
+}
+
 function Details({
   current,
   transcript,
@@ -63,6 +122,23 @@ function Details({
     return () => el.close();
   }, []);
   const job = current.customer;
+  const router = useRouter();
+  const handoff = !!current.reason;
+  const end = useRef<HTMLDivElement>(null);
+  const count = transcript.length;
+  useEffect(() => {
+    if (handoff) end.current?.scrollIntoView({ block: "end" });
+  }, [handoff, count]);
+  // Show new customer messages. Stop after ten quiet minutes so an idle session can still expire.
+  useEffect(() => {
+    if (!handoff) return;
+    let left = 75;
+    const timer = setInterval(() => {
+      if (!left--) clearInterval(timer);
+      else if (!document.hidden) router.refresh();
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [handoff, count, router]);
   return (
     <dialog
       ref={dialog}
@@ -112,10 +188,16 @@ function Details({
             </div>
           )}
           {transcript.map((m) => (
-            <article key={m.id}>
+            <article key={m.id} data-role={m.role}>
               <div>
-                {m.role === "user" ? <UserRound size={20} /> : <Mark size={23} />}{" "}
-                <b>{m.role === "user" ? "Customer" : "Tidewell"}</b>
+                {m.role === "user" ? (
+                  <UserRound size={20} />
+                ) : m.role === "staff" ? (
+                  <Headset size={20} />
+                ) : (
+                  <Mark size={23} />
+                )}{" "}
+                <b>{m.role === "user" ? "Customer" : m.role === "staff" ? "Lena (office)" : "Tidewell"}</b>
                 <small>{time(m.created_at)} UTC</small>
               </div>
               <p>{m.body}</p>
@@ -123,6 +205,8 @@ function Details({
             </article>
           ))}
         </div>
+        {handoff && <ReplyBox chat={current.id} onSent={() => router.refresh()} />}
+        <div ref={end} />
       </div>
     </dialog>
   );
@@ -269,7 +353,15 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
                   </>
                 ) : r.reason ? (
                   <>
-                    <span>{r.reason}</span>
+                    <span>
+                      {r.reason}
+                      <b
+                        className={`${css.badge} ${css.below}`}
+                        data-state={r.status === "Replied" ? "Booked" : "Handoff"}
+                      >
+                        {r.status}
+                      </b>
+                    </span>
                     <span>{r.contact || "Awaiting details"}</span>
                     <span>{time(r.updated)}</span>
                   </>
@@ -326,6 +418,7 @@ export default function Workspace(props: DashboardProps) {
   const [refreshing, refresh] = useTransition();
   const home = active === "Dashboard";
   const list = home ? sections.Conversations : sections[active];
+  const owed = sections.Handoffs.filter((h) => h.status === "Needs reply").length;
   const metrics = [
     {
       title: "Conversations",
@@ -377,6 +470,11 @@ export default function Workspace(props: DashboardProps) {
               >
                 <Icon size={19} />
                 <span>{name}</span>
+                {name === "Handoffs" && owed > 0 && (
+                  <i className={css.owed} aria-label={owed + " need a reply"}>
+                    {owed}
+                  </i>
+                )}
                 <Pending />
               </Link>
             );

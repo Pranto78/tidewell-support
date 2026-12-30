@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
+import type { NextRequest } from "next/server";
 import { db } from "./db";
 import { matchesPassword } from "./password";
 
@@ -11,6 +12,13 @@ export const cookieOptions = {
   sameSite: "strict",
   maxAge: 8 * 60 * 60,
 } as const;
+
+/** Staff actions must come from a page on this site. */
+export function sameOrigin(request: NextRequest) {
+  const scheme = cookieOptions.secure ? "https:" : request.nextUrl.protocol;
+  const host = request.headers.get("host");
+  return !!host && request.headers.get("origin") === `${scheme}//${host}`;
+}
 
 function digest(token: string) {
   const secret = process.env.SESSION_SECRET;

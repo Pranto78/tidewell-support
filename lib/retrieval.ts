@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { systemPrompt } from "./prompt";
 
 type Document = { source: string; body: string };
-type Turn = { role: "user" | "assistant"; body: string; source?: string };
+type Turn = { role: "user" | "assistant" | "staff"; body: string; source?: string };
 
 // Customers often use words that never appear in the document title.
 const hints: Record<string, string> = {
@@ -110,7 +110,10 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
         role: "system",
         content: systemPrompt(docs),
       },
-      ...safeHistory.slice(-4).map((t) => ({ role: t.role, content: redacted(t.body).slice(0, 400) })),
+      ...safeHistory.slice(-4).map((t) => ({
+        role: t.role === "user" ? ("user" as const) : ("assistant" as const),
+        content: redacted(t.body).slice(0, 400),
+      })),
       { role: "user", content: redacted(message) },
     ],
   });

@@ -1,0 +1,85 @@
+import { CalendarCheck2, Headset, MessageCircle, SquarePen, Trash2, X } from "lucide-react";
+import type { ChatSummary } from "@/lib/chats";
+import styles from "./chat-list.module.css";
+
+const when = (value: string) =>
+  new Date(value).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+/** This browser's saved chats. A dot marks a new reply from the office. */
+export default function ChatList({
+  chats,
+  current,
+  shown,
+  busy,
+  onOpen,
+  onNew,
+  onRemove,
+  onClose,
+}: {
+  chats: ChatSummary[];
+  current?: string;
+  shown: boolean;
+  busy: boolean;
+  onOpen: (id: string) => void;
+  onNew: () => void;
+  onRemove: (id: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      {shown && <div className={styles.shade} onClick={onClose} />}
+      <aside id="chat-list" className={styles.list} data-shown={shown} aria-label="Your chats">
+        <div className={styles.head}>
+          <h2>Your chats</h2>
+          <button type="button" className={styles.close} onClick={onClose} aria-label="Close chat list">
+            <X size={18} />
+          </button>
+        </div>
+        <button type="button" className={styles.start} onClick={onNew} disabled={busy}>
+          <SquarePen size={16} /> Start a new chat
+        </button>
+        {!chats.length && <p>Your chats will be saved here, in this browser only.</p>}
+        <ul>
+          {chats.map(({ id, title, updated, booked, office, unread }) => {
+            const Icon = booked ? CalendarCheck2 : office ? Headset : MessageCircle;
+            return (
+              <li key={id} data-unread={unread > 0}>
+                <button
+                  type="button"
+                  className={styles.open}
+                  onClick={() => onOpen(id)}
+                  disabled={busy}
+                  aria-current={id === current ? "true" : undefined}
+                >
+                  <Icon size={17} />
+                  <span>
+                    <b>{title}</b>
+                    <small>{unread ? "New reply from the office" : when(updated)}</small>
+                  </span>
+                  {unread > 0 && (
+                    <i aria-label={unread + (unread === 1 ? " new reply" : " new replies")}>{unread}</i>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={styles.remove}
+                  onClick={() => onRemove(id)}
+                  disabled={busy}
+                  title="Remove from this browser"
+                  aria-label={"Remove chat: " + title}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </aside>
+    </>
+  );
+}

@@ -8,19 +8,26 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE TABLE IF NOT EXISTS conversations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  guest_hash text UNIQUE NOT NULL,
+  guest_hash text NOT NULL,
   state jsonb NOT NULL DEFAULT '{}',
+  last_seen bigint NOT NULL DEFAULT 0,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS messages (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   chat uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
-  role text NOT NULL CHECK (role IN ('user','assistant')),
+  role text NOT NULL CHECK (role IN ('user','assistant','staff')),
   body text NOT NULL, source text,
   input_tokens integer NOT NULL DEFAULT 0, output_tokens integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_history ON messages(chat,id);
+-- Upgrade older databases. guest_hash identifies a browser, which can hold many chats.
+ALTER TABLE conversations DROP CONSTRAINT IF EXISTS conversations_guest_hash_key;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS last_seen bigint NOT NULL DEFAULT 0;
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_role_check;
+ALTER TABLE messages ADD CONSTRAINT messages_role_check CHECK (role IN ('user','assistant','staff'));
+CREATE INDEX IF NOT EXISTS browser_chats ON conversations(guest_hash,updated_at DESC);
 CREATE TABLE IF NOT EXISTS handoffs (
   chat uuid PRIMARY KEY REFERENCES conversations ON DELETE CASCADE,
   reason text NOT NULL, summary text NOT NULL, contact text,

@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { topics } from "./knowledge";
+import { browserHash, type Message } from "./chats";
 import { areaPattern, booking, readDraft, requestsVisit, visitDraft } from "./booking";
 import { appliances, exclusion, type Details, type Draft } from "./visit-rules";
 import { bookedHere, emailPattern, lookup, orderPattern, trackPattern, verifyPrompt } from "./lookup";
@@ -12,6 +13,10 @@ type State = {
   failures?: number;
   booked?: boolean;
   waitingContact?: boolean;
+  /** Staff have joined, so the assistant stays quiet. */
+  staff?: boolean;
+  /** The office still owes this customer an answer. */
+  needsReply?: boolean;
 };
 type Result = State & {
   reply: string;
@@ -20,10 +25,8 @@ type Result = State & {
   tokens?: { input: number; output: number };
 };
 export type Input = { message: string; details?: Details; confirmation?: string };
-export type Message = { role: "assistant" | "user"; body: string; source?: string };
 const office = "(555) 010-0100";
 const contactPattern = /(?:\+?\d[\s().-]*){10,15}/;
-const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const safety = "operations/emergency-and-safety.md";
 
 export function immediate(text: string): Result | undefined {
@@ -319,38 +322,35 @@ async function decide(
   }
 }
 
-export async function historyFor(pool: Pool, token: string) {
-  const {
-    rows: [chat],
-  } = await pool.query(
-    "SELECT id,state FROM conversations WHERE guest_hash=$1 AND updated_at>now()-interval '1 hour'",
-    [hash(token)],
-  );
-  if (!chat) return { messages: [] };
-  const { rows } = await pool.query("SELECT role,body,source FROM messages WHERE chat=$1 ORDER BY id", [
-    chat.id,
-  ]);
-  return { messages: rows, draft: chat.state.draft, booked: !!chat.state.booked };
+export const resumePhrase = "Back to the assistant";
+
+// Once staff join, customer messages wait for them. Emergencies still get an instant safety reply.
+function withOffice(message: string, state: State): Result {
+  if (message.trim().toLowerCase() === resumePhrase.toLowerCase())
+    return { ...state, staff: false, reply: "You’re back with the assistant. How can I help?" };
+  const urgent = immediate(message);
+  if (urgent?.source === safety) return { ...state, ...urgent };
+  return { ...state, reply: "" };
 }
 
-export async function runTurn(pool: Pool, input: Input, cookie?: string) {
+/** Continues one of the browser's chats, or starts a new one when no chat is given. */
+export async function runTurn(pool: Pool, input: Input, browser?: string, chatId?: string) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    let token = cookie;
+    const token = browser || randomBytes(32).toString("base64url");
     let chat;
-    if (token) {
+    if (browser && chatId) {
       const { rows } = await client.query(
-        "SELECT id,state FROM conversations WHERE guest_hash=$1 AND updated_at>now()-interval '1 hour' FOR UPDATE",
-        [hash(token)],
+        "SELECT id,state FROM conversations WHERE id=$1 AND guest_hash=$2 FOR UPDATE",
+        [chatId, browserHash(token)],
       );
       chat = rows[0];
     }
     if (!chat) {
-      token = randomBytes(32).toString("base64url");
       const { rows } = await client.query(
         "INSERT INTO conversations(guest_hash) VALUES($1) RETURNING id,state",
-        [hash(token)],
+        [browserHash(token)],
       );
       chat = rows[0];
     }
@@ -359,10 +359,18 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
       [chat.id],
     );
     const history = rows.reverse();
-    const result = await decide(client, chat.id, input, chat.state, history);
+    // The visit form keeps working while staff are in the chat.
+    const visitStep =
+      input.details || input.confirmation || (chat.state.draft && /^cancel[.! ]*$/i.test(input.message));
+    const result =
+      chat.state.staff && !visitStep
+        ? withOffice(input.message, chat.state)
+        : await decide(client, chat.id, input, chat.state, history);
     const { reason, source, tokens, ...rest } = result;
     const { order, failures } = rest;
     const booked = !!(rest.booked || chat.state.booked);
+    const staff = !!(rest.staff ?? chat.state.staff);
+    const forStaff = !rest.reply;
     // A question in the middle of a booking keeps the visit form open.
     const answered = source?.endsWith(".md") && source !== safety && !reason;
     const draft: Draft | undefined = rest.draft ?? (answered ? chat.state.draft : undefined);
@@ -394,7 +402,7 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
       reply +=
         " I’ve passed this to " +
         (reason.startsWith("Refund") ? "the office for manager review" : "the office") +
-        ". Expect a reply within one business day. For urgent help call " +
+        ". Expect a reply here within one business day. For urgent help call " +
         office +
         "." +
         (contact ? "" : " Please share your name and phone or email for a reply.");
@@ -404,23 +412,28 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
         chat.id,
       ]);
     }
-    await client.query(
-      `INSERT INTO messages(chat,role,body,source,input_tokens,output_tokens)
-      VALUES($1,'user',$2,NULL,0,0),($1,'assistant',$3,$4,$5,$6)`,
-      [chat.id, input.message, reply, source, tokens?.input ?? 0, tokens?.output ?? 0],
-    );
+    await client.query("INSERT INTO messages(chat,role,body) VALUES($1,'user',$2)", [chat.id, input.message]);
+    if (forStaff) await client.query("UPDATE handoffs SET updated_at=now() WHERE chat=$1", [chat.id]);
+    else
+      await client.query(
+        `INSERT INTO messages(chat,role,body,source,input_tokens,output_tokens)
+        VALUES($1,'assistant',$2,$3,$4,$5)`,
+        [chat.id, reply, source, tokens?.input ?? 0, tokens?.output ?? 0],
+      );
     await client.query("UPDATE conversations SET state=$1,updated_at=now() WHERE id=$2", [
       JSON.stringify({
         draft,
         order,
         failures: failures ?? chat.state.failures,
         booked,
+        staff,
+        needsReply: !!reason || forStaff || chat.state.needsReply,
         waitingContact: !!(reason || chat.state.waitingContact) && (!contact || (!!input.details && !reason)),
       }),
       chat.id,
     ]);
     await client.query("COMMIT");
-    return { chat: chat.id, token: token!, reply, source, draft, booked, tokens, reason };
+    return { chat: chat.id as string, token, reply, source, draft, booked, staff, tokens, reason };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
