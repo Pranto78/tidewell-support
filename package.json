@@ -7,9 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test evals/quick-help.test.ts evals/staff.test.ts",
+    "test": "tsx --test evals/*.test.ts",
     "seed:staff": "node --env-file=.env.local --import tsx scripts/seed-staff.ts",
-    "check:data": "tsx scripts/check-data.ts"
+    "check:data": "tsx scripts/check-data.ts",
+    "seed": "node --env-file=.env.local --import tsx scripts/seed.ts",
+    "evals": "node --env-file=.env.local --import tsx evals/run.ts"
   },
   "dependencies": {
     "csv-parse": "^7.0.3",
