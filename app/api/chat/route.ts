@@ -87,6 +87,7 @@ export async function POST(request: NextRequest) {
       reply: result.reply,
       source: result.source,
       draft: result.draft,
+      booked: result.booked,
       message: input.data.message,
     });
     response.cookies.set(name, result.token, options);

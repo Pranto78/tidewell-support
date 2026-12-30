@@ -34,7 +34,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 - Start with “Hi”, then ask “What types of products are there?” and “What about brands?” Check that the assistant explains the repair service without creating a handoff.
 - Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. Use the order email only for a row with no phone.
-- Choose **Book a repair**, fill in the form and check availability. Review the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should offer other windows.
+- Choose **Book a repair**, fill in the form and click **Review my visit**. Check the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should show an error beside the visit window and offer other times. Choosing **Other** and typing a neighbourhood outside the service area should also show an error.
 - Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation.
 - The demo stores transcripts. Use fictional details. There are no outgoing messages, actual technician dispatches or payments.
 

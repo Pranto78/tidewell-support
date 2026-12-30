@@ -185,7 +185,7 @@ async function decide(
       history.at(-1)?.body.includes("Please confirm this visit")) ||
     input.confirmation
   ) {
-    if (state.booked)
+    if (state.booked && !state.draft?.confirm)
       return { reply: "Your visit is already booked. No new booking was created.", booked: true };
     if (state.draft?.confirm && (!input.confirmation || input.confirmation === state.draft.confirm))
       return booking(client, chat, state.draft, true);
@@ -330,7 +330,7 @@ export async function historyFor(pool: Pool, token: string) {
   const { rows } = await pool.query("SELECT role,body,source FROM messages WHERE chat=$1 ORDER BY id", [
     chat.id,
   ]);
-  return { messages: rows, draft: chat.state.draft };
+  return { messages: rows, draft: chat.state.draft, booked: !!chat.state.booked };
 }
 
 export async function runTurn(pool: Pool, input: Input, cookie?: string) {
@@ -361,7 +361,8 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
     const history = rows.reverse();
     const result = await decide(client, chat.id, input, chat.state, history);
     const { reason, source, tokens, ...rest } = result;
-    const { order, failures, booked } = rest;
+    const { order, failures } = rest;
+    const booked = !!(rest.booked || chat.state.booked);
     // A question in the middle of a booking keeps the visit form open.
     const answered = source?.endsWith(".md") && source !== safety && !reason;
     const draft: Draft | undefined = rest.draft ?? (answered ? chat.state.draft : undefined);
@@ -419,7 +420,7 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
       chat.id,
     ]);
     await client.query("COMMIT");
-    return { chat: chat.id, token: token!, reply, source, draft, tokens, reason };
+    return { chat: chat.id, token: token!, reply, source, draft, booked, tokens, reason };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

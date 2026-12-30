@@ -106,6 +106,7 @@ function Sunrise() {
 export default function QuickHelp() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState<Draft>();
+  const [booked, setBooked] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
@@ -129,6 +130,7 @@ export default function QuickHelp() {
         const data = await res.json();
         setMessages(data.messages);
         setDraft(data.draft);
+        setBooked(!!data.booked);
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Couldn’t load the earlier chat. Try refreshing.");
@@ -178,6 +180,7 @@ export default function QuickHelp() {
         { role: "assistant", body: data.reply, source: data.source },
       ]);
       setDraft(data.draft);
+      setBooked(!!data.booked);
       if (data.draft && innerWidth <= 720) input.current?.blur();
       setEditing(false);
       setText("");
@@ -200,6 +203,7 @@ export default function QuickHelp() {
       setRetry(undefined);
       setText("");
       setDraft(undefined);
+      setBooked(false);
       setError("");
       setEditing(false);
     } catch {
@@ -317,7 +321,7 @@ export default function QuickHelp() {
             }}
           />
           <div className={styles.actions}>
-            {!welcome && !draft && (
+            {!welcome && !draft && !booked && (
               <button className={styles.book} type="button" onClick={() => send(bookVisit)} disabled={busy}>
                 <CalendarCheck2 size={16} />
                 Book a repair

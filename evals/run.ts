@@ -114,6 +114,10 @@ async function cases(pool: Pool): Promise<Case[]> {
         ["Yes", [/confirm booking/i]],
         ["Confirm booking", [/booked/i, /3 December/i], undefined, 1],
         ["Confirm booking", [/already booked/i], undefined, 1],
+        ["thanks", [/welcome/i], undefined, 1],
+        ["Confirm booking", [/already booked/i], undefined, 1],
+        [{ ...visit, details: { ...visit.details!, appliance: "freezer" } }, [/confirm/i], undefined, 1],
+        ["Confirm booking", [/booked/i], /already/i, 2],
       ],
     ],
     [
