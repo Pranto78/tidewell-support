@@ -1,4 +1,5 @@
-import { CalendarCheck2, Headset, MessageCircle, SquarePen, Trash2, X } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { CalendarCheck2, Headset, MessageCircle, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
 import type { ChatSummary } from "@/lib/chats";
 import styles from "./chat-list.module.css";
 
@@ -10,11 +11,32 @@ const when = (value: string) =>
     minute: "2-digit",
   });
 
+const foldKey = "tidewell-chat-list-folded";
+const watchers = new Set<() => void>();
+function watch(update: () => void) {
+  watchers.add(update);
+  return () => void watchers.delete(update);
+}
+
+/** Whether the desktop list is folded away. The browser remembers the choice. */
+export function useFolded() {
+  return useSyncExternalStore(
+    watch,
+    () => localStorage.getItem(foldKey) === "yes",
+    () => false,
+  );
+}
+export function setFolded(folded: boolean) {
+  localStorage.setItem(foldKey, folded ? "yes" : "no");
+  watchers.forEach((update) => update());
+}
+
 /** This browser's saved chats. A dot marks a new reply from the office. */
 export default function ChatList({
   chats,
   current,
   shown,
+  folded,
   busy,
   onOpen,
   onNew,
@@ -24,6 +46,7 @@ export default function ChatList({
   chats: ChatSummary[];
   current?: string;
   shown: boolean;
+  folded: boolean;
   busy: boolean;
   onOpen: (id: string) => void;
   onNew: () => void;
@@ -33,11 +56,23 @@ export default function ChatList({
   return (
     <>
       {shown && <div className={styles.shade} onClick={onClose} />}
-      <aside id="chat-list" className={styles.list} data-shown={shown} aria-label="Your chats">
+      <aside
+        id="chat-list"
+        className={styles.list}
+        data-shown={shown}
+        data-folded={folded}
+        aria-label="Your chats"
+      >
         <div className={styles.head}>
           <h2>Your chats</h2>
-          <button type="button" className={styles.close} onClick={onClose} aria-label="Close chat list">
-            <X size={18} />
+          <button
+            type="button"
+            className={styles.close}
+            onClick={onClose}
+            title="Hide chats"
+            aria-label="Hide chats"
+          >
+            <PanelLeftClose size={19} />
           </button>
         </div>
         <button type="button" className={styles.start} onClick={onNew} disabled={busy}>

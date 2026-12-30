@@ -6,7 +6,7 @@ import type { ChatSummary, Message, OpenChat } from "@/lib/chats";
 import styles from "./chat.module.css";
 
 import Brand, { Mark } from "./brand";
-import ChatList from "./chat-list";
+import ChatList, { setFolded, useFolded } from "./chat-list";
 import ReplyText from "./reply-text";
 import VisitForm from "./visit-form";
 import {
@@ -134,7 +134,9 @@ export default function QuickHelp() {
   const [staff, setStaff] = useState(false);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [current, setCurrent] = useState<string>();
+  // Narrow screens open the list over the chat. Wide screens keep it beside the chat unless folded.
   const [listShown, setListShown] = useState(false);
+  const folded = useFolded();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
@@ -265,6 +267,11 @@ export default function QuickHelp() {
     }
   }
 
+  function toggleList(open: boolean) {
+    if (matchMedia("(max-width: 920px)").matches) setListShown(open);
+    else setFolded(!open);
+  }
+
   function newChat() {
     show();
     setText("");
@@ -304,16 +311,17 @@ export default function QuickHelp() {
   const unread = chats.reduce((total, chat) => total + chat.unread, 0);
   const welcome = !messages.length && !pending;
   return (
-    <div className={styles.app}>
+    <div className={styles.app} data-folded={folded}>
       <ChatList
         chats={chats}
         current={current}
         shown={listShown}
+        folded={folded}
         busy={busy}
         onOpen={openChat}
         onNew={newChat}
         onRemove={removeChat}
-        onClose={() => setListShown(false)}
+        onClose={() => toggleList(false)}
       />
       <div className={styles.page}>
         <header className={styles.header}>
@@ -321,10 +329,11 @@ export default function QuickHelp() {
             <button
               type="button"
               className={styles.menu}
-              onClick={() => setListShown(true)}
+              onClick={() => toggleList(true)}
+              title="Show chats"
               aria-controls="chat-list"
               aria-expanded={listShown}
-              aria-label={unread ? "Your chats, new reply from the office" : "Your chats"}
+              aria-label={unread ? "Show chats, new reply from the office" : "Show chats"}
             >
               <PanelLeft size={18} />
               {unread > 0 && <i />}

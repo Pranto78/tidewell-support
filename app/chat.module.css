@@ -1,6 +1,10 @@
 .app {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  overflow-x: clip;
+}
+.app[data-folded="true"] .header .menu {
+  display: inline-flex;
 }
 .lead {
   margin-right: auto;
@@ -25,7 +29,7 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  margin: 4px 0 10px;
+  margin: 4px var(--side) 10px;
   font-size: 0.84rem;
   font-weight: 550;
   color: var(--pine);
@@ -87,19 +91,24 @@
   border-color: var(--teal);
   color: var(--teal);
 }
+/* The panel fills the page so its scrollbar sits at the right edge. --side centres the content. */
 .panel {
+  --side: max(4%, calc((100% - 768px) / 2));
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  margin: 0 auto;
-  width: min(92%, 768px);
 }
 .panel[data-welcome="true"] {
   justify-content: safe center;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 14px 12px clamp(22px, 9vh, 96px);
+  scrollbar-color: #c9dad3 transparent;
+  scrollbar-gutter: stable both-edges;
+  padding: 14px var(--side) clamp(22px, 9vh, 96px);
+}
+.panel[data-welcome="true"] > * {
+  margin-inline: 0;
 }
 .welcome {
   text-align: center;
@@ -138,6 +147,7 @@
 }
 .compose {
   flex: none;
+  margin-inline: var(--side);
   background: white;
   border: 1px solid #cedbd4;
   border-radius: 24px;
@@ -306,8 +316,9 @@
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #c9dad3 transparent;
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
-  padding: 20px 10px 12px;
+  padding: 20px var(--side) 12px;
 }
 .user,
 .bot,
@@ -555,12 +566,15 @@
   font-size: 0.89rem;
   color: #9d3930;
   justify-content: center;
-  margin: 12px;
+  margin: 12px var(--side);
 }
 .error button {
   font-weight: 650;
 }
 @media (max-width: 920px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .header .menu {
     display: inline-flex;
   }
@@ -570,10 +584,10 @@
     gap: 8px;
   }
   .panel {
-    width: 94%;
+    --side: 3%;
   }
   .panel[data-welcome="true"] {
-    padding: 15px 6px 30px;
+    padding-block: 15px 30px;
   }
   .header > div {
     gap: 9px;
@@ -702,7 +716,7 @@
     gap: 8px;
   }
   .log {
-    padding: 10px 5px;
+    padding-block: 10px;
   }
 }
 @media (max-width: 375px) {
