@@ -161,6 +161,8 @@ test("typed neighbourhoods must match the service area", () => {
   assert.match(visitErrors({ ...details, brand: "Vellmar" }, coverage).brand!, /certification/);
   assert.equal(readDraft("Book a washer in Old Harbor").area, "Old Harbor");
   assert.equal(readDraft("Book a washer in Old Harbor").address, undefined);
+  const typo = visitDraft("ok book it", ["hi my frige stop working"]);
+  assert.deepEqual([typo.appliance, typo.fault], ["refrigerator", "stop working"]);
   assert.equal(fullAddress(details), "12 Sample Road, Old Harbor");
   assert.equal(fullAddress({ address: "12 Sample Road, Old Harbor", area: "Old Harbor" }), "12 Sample Road, Old Harbor");
 });

@@ -29,7 +29,7 @@ const patterns = [
   /\b(washer|washing machine)\b/i,
   /dish\s*washer/i,
   /dryer/i,
-  /fridge|refrigerator/i,
+  /\bfrid?ge?s?\b|refrig/i,
   /freezer/i,
   /oven/i,
   /cooktop|cook top/i,
@@ -129,7 +129,7 @@ export function readDraft(text: string, previous: Draft = {}) {
         : appliances[type];
   if (type >= 0 && previous.appliance && draft.appliance !== previous.appliance) delete draft.fault;
   const fault = text.match(
-    /\b(?:(?:not|isn['’]t|stopped|won['’]t|doesn['’]t) (?:cool(?:ing)?|freez(?:e|ing)|drain(?:ing)?|heat(?:ing)?|spin(?:ning)?|start(?:ing)?|work(?:ing)?|turn(?:ing)? on)|too warm|freezing food|no power|making (?:a )?(?:loud |strange )?noise)\b/i,
+    /\b(?:(?:not|isn['’]t|stop(?:s|ped)?|won['’]t|doesn['’]t) (?:cool(?:ing)?|freez(?:e|ing)|drain(?:ing)?|heat(?:ing)?|spin(?:ning)?|start(?:ing)?|work(?:ing)?|turn(?:ing)? on)|too warm|freezing food|no power|making (?:a )?(?:loud |strange )?noise)\b/i,
   );
   if (fault) draft.fault = fault[0];
   const day = text.match(/\b(?:dec(?:ember)?\s+(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)?\s+dec(?:ember)?)/i);
