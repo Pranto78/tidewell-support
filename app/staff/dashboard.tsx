@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import type { Details } from "@/lib/booking";
+import type { Details } from "@/lib/visit-rules";
 import Workspace from "./workspace";
 
 export type Entry = {

@@ -1,16 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { topics } from "./knowledge";
-import {
-  appliances,
-  booking,
-  exclusion,
-  readDraft,
-  requestsVisit,
-  visitDraft,
-  type Draft,
-  type Details,
-} from "./booking";
+import { areaPattern, booking, readDraft, requestsVisit, visitDraft } from "./booking";
+import { appliances, exclusion, type Details, type Draft } from "./visit-rules";
 import { emailPattern, lookup, orderPattern, verifyPrompt } from "./lookup";
 import { answerWithDocs } from "./retrieval";
 
@@ -307,9 +299,10 @@ async function decide(
   if (
     requestsVisit(message) ||
     (state.draft &&
-      /\b(?:dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer)\b/i.test(
+      (/\b(?:dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer)\b/i.test(
         message,
-      ))
+      ) ||
+        (areaPattern.test(message) && !/\?|\b(?:cover|travel|price|cost|fee)/i.test(message))))
   )
     return startVisit();
 
@@ -318,7 +311,7 @@ async function decide(
     const { action, answer, source, tokens } = response;
     if (action === "booking") return { ...(await startVisit()), tokens };
     if (action === "order") return { reply: verifyPrompt, order: "waiting", tokens };
-    if (action === "clarify") return { reply: answer, tokens };
+    if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
     return { reply: "I can’t confirm that from our documents.", reason: "Unanswered question", tokens };
   } catch {
@@ -368,8 +361,11 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
     const history = rows.reverse();
     const result = await decide(client, chat.id, input, chat.state, history);
     const { reason, source, tokens, ...rest } = result;
-    const { draft, order, failures, booked } = rest;
-    const greet = greeting.test(input.message) && source?.endsWith(".md") && source !== safety && !reason;
+    const { order, failures, booked } = rest;
+    // A question in the middle of a booking keeps the visit form open.
+    const answered = source?.endsWith(".md") && source !== safety && !reason;
+    const draft: Draft | undefined = rest.draft ?? (answered ? chat.state.draft : undefined);
+    const greet = greeting.test(input.message) && answered;
     let reply = greet && !greeting.test(rest.reply) ? "Hi! " + rest.reply : rest.reply;
     const contact =
       input.details?.phone ||

@@ -9,7 +9,8 @@ const visit: Input = {
   details: {
     name: "Demo Customer",
     phone: "5550101234",
-    address: "12 Sample Road, Eastgate",
+    address: "12 Sample Road",
+    area: "Eastgate",
     appliance: "dishwasher",
     brand: "Example",
     fault: "not draining",
@@ -153,7 +154,7 @@ async function checkLastPlace(pool: Pool) {
   const ids: string[] = [];
   const input = {
     ...visit,
-    details: { ...visit.details!, address: "14 Sample Road, Fenwick", window: "12:00-16:00" as const },
+    details: { ...visit.details!, address: "14 Sample Road", area: "Fenwick", window: "12:00-16:00" as const },
   };
   try {
     const guests = [];

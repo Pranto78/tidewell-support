@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { parse } from "csv-parse/sync";
 import type { Pool } from "pg";
 import { latestOrderStatuses } from "../lib/orders";
+import { parseCoverage } from "../lib/visit-rules";
 
 const approved = [
   "company/about-tidewell",
@@ -43,6 +44,9 @@ export async function importData(pool: Pool) {
       return { source, body };
     }),
   );
+  // The booking form reads its neighbourhoods from this document.
+  const { areas } = parseCoverage(docs.find((d) => d.source === "company/service-areas.md")!.body);
+  if (!["A", "B"].every((zone) => areas.some((a) => a.zone === zone))) throw Error("Check service areas");
   const rows = parse<Record<string, string>>(await readFile("tidewell-data-pack/orders.csv"), {
     columns: true,
     bom: true,

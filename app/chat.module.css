@@ -371,7 +371,7 @@
 .form strong svg {
   color: var(--teal);
 }
-.form button[type="button"] {
+.form .cancel {
   justify-self: end;
   font-size: 0.86rem;
   color: var(--muted);
@@ -379,6 +379,46 @@
 .form label {
   font-weight: 600;
   font-size: 0.84rem;
+}
+.field {
+  min-width: 0;
+}
+.form [aria-invalid="true"] {
+  border-color: #c4574c;
+  background: #fffaf9;
+}
+.problem {
+  display: flex;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #9d3930;
+}
+.problem svg {
+  margin-top: 2px;
+}
+.openings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.openings:empty {
+  display: none;
+}
+.openings button {
+  padding: 7px 12px;
+  border: 1px solid #c2e4d6;
+  border-radius: 20px;
+  background: var(--mint);
+  color: var(--pine);
+  font-weight: 580;
+}
+.openings button:hover {
+  border-color: var(--teal);
 }
 .form input,
 .form select {
@@ -399,13 +439,6 @@
   box-shadow: 0 0 0 3px #08766516;
   border-color: var(--teal);
 }
-.form small {
-  display: block;
-  font-weight: 400;
-  color: var(--muted);
-  margin-top: 5px;
-  font-size: 0.76rem;
-}
 .wide {
   grid-column: 1/-1;
 }
@@ -413,19 +446,19 @@
   margin: 0 0 9px 42px;
   flex-wrap: wrap;
 }
-.form button:last-child,
+.form .check,
 .review button {
   font-size: 0.9rem;
   padding: 11px 16px;
   border-radius: 12px;
   font-weight: 620;
 }
-.form button:last-child,
+.form .check,
 .review button:first-child {
   background: var(--teal);
   color: white;
 }
-.form button:last-child:hover,
+.form .check:hover,
 .review button:first-child:hover {
   background: var(--pine);
 }
@@ -551,9 +584,6 @@
     width: 40px;
     height: 40px;
   }
-  .form label {
-    min-width: 0;
-  }
   .form input[type="date"] {
     appearance: none;
     min-height: 42px;
@@ -582,8 +612,7 @@
   .actions:has(.book) span {
     display: none;
   }
-  .form label:has(input[type="date"]),
-  .form label:has(input[type="date"]) + label {
+  .field {
     grid-column: 1/-1;
   }
 }

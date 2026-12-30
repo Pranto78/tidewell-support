@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { historyFor, runTurn } from "@/lib/agent";
-import { formSchema, describe } from "@/lib/booking";
+import { describe } from "@/lib/booking";
 import { db } from "@/lib/db";
+import { formSchema } from "@/lib/visit-rules";
 
 const requestBody = z.object({
   message: z.string().trim().min(1).max(1000),
@@ -57,7 +58,11 @@ export async function POST(request: NextRequest) {
   const input = requestBody.safeParse(await request.json().catch(() => null));
   if (!input.success)
     return NextResponse.json(
-      { error: "Please check the message or booking details, including full name and phone." },
+      {
+        error:
+          input.error.issues.find((issue) => issue.path[0] === "details" && issue.path.length > 1)?.message ??
+          "Please check your message and try again.",
+      },
       { status: 400 },
     );
   if (input.data.details) input.data.message = "Check this visit — " + describe(input.data.details);

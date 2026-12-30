@@ -3,7 +3,8 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import { POST } from "../app/api/chat/route";
 import { immediate, quickAnswer } from "../lib/agent";
-import { eligible, readDraft, exclusion, requestsVisit, visitDraft } from "../lib/booking";
+import { eligible, readDraft, requestsVisit, visitDraft } from "../lib/booking";
+import { exclusion, fullAddress, nextOpenings, parseCoverage, visitErrors } from "../lib/visit-rules";
 
 test("the current price list governs the visit fee", () => {
   const result = quickAnswer("How much is a visit?")!;
@@ -26,12 +27,12 @@ test("emergencies and refund requests bypass generation", () => {
 
 test("eligible staff respect area, equipment and closures", () => {
   const morning = "08:00-12:00";
-  assert.deepEqual(eligible("2026-12-07", morning, "Fenwick", "dishwasher"), ["Sam Okafor"]);
-  assert.equal(eligible("2026-12-05", morning, "Fenwick", "dishwasher").length, 0);
-  assert.equal(eligible("2026-12-05", "16:00-19:00", "Eastgate", "refrigerator").length, 0);
+  assert.deepEqual(eligible("2026-12-07", morning, "B", "dishwasher"), ["Sam Okafor"]);
+  assert.equal(eligible("2026-12-05", morning, "B", "dishwasher").length, 0);
+  assert.equal(eligible("2026-12-05", "16:00-19:00", "A", "refrigerator").length, 0);
   for (const day of [6, 24, 25, 26, 27])
     assert.equal(
-      eligible("2026-12-" + String(day).padStart(2, "0"), morning, "Eastgate", "refrigerator").length,
+      eligible("2026-12-" + String(day).padStart(2, "0"), morning, "A", "refrigerator").length,
       0,
     );
   assert.equal(readDraft("dishwasher tomorrow afternoon").day, "2026-12-02");
@@ -91,4 +92,83 @@ test("booking uses recent service details without reusing sensitive fields or a 
     undefined,
   );
   assert.equal(visitDraft("tomorrow", [], { confirm: "expired" }).confirm, undefined);
+});
+
+const coverage = parseCoverage(`# Service areas
+
+## Zone A (no travel fee)
+
+- Eastgate
+
+## Zone B (travel fee applies, see the current price list)
+
+- Old Harbor
+
+## Areas we no longer serve
+
+We no longer send technicians to **Dunmore** or **Ashby**. Existing claims are handled by the office.
+
+We do not serve any area that is not listed in Zone A or Zone B.`);
+const details = {
+  name: "Demo Customer",
+  phone: "5550101234",
+  address: "12 Sample Road",
+  area: "Old Harbor",
+  appliance: "washing machine",
+  brand: "Example",
+  fault: "not draining",
+  day: "2026-12-07",
+  window: "12:00-16:00" as const,
+};
+const open = { "2026-12-03": ["16:00-19:00"], "2026-12-07": ["12:00-16:00", "16:00-19:00"] };
+
+test("neighbourhoods come from the service-area document", () => {
+  assert.deepEqual(coverage, {
+    areas: [
+      { name: "Eastgate", zone: "A" },
+      { name: "Old Harbor", zone: "B" },
+    ],
+    former: ["Dunmore", "Ashby"],
+  });
+});
+
+test("the visit form accepts an open slot and explains an unavailable one", () => {
+  assert.deepEqual(Object.values(visitErrors(details, coverage, open)).filter(Boolean), []);
+  const errors = (change: object) => visitErrors({ ...details, ...change }, coverage, open);
+  const friday = errors({ day: "2026-12-04" });
+  assert.match(friday.day!, /No technician.*Friday 4 December/);
+  assert.match(friday.window!, /12:00-16:00 is unavailable/);
+  const time = errors({ window: "08:00-12:00" });
+  assert.equal(time.day, undefined);
+  assert.match(time.window!, /08:00-12:00 is unavailable on Monday 7 December/);
+  assert.match(errors({ day: "2026-12-06" }).day!, /Sundays/);
+  assert.match(errors({ day: "2026-12-25" }).day!, /closed/);
+  assert.match(errors({ day: "2026-12-01" }).day!, /Same-day/);
+  assert.match(errors({ day: "2027-01-04" }).day!, /2 to 31 December/);
+  assert.match(errors({ day: "" }).day!, /Choose a date/);
+  assert.match(
+    visitErrors({ ...details, day: "2026-12-05", window: "16:00-19:00" }).window!,
+    /evening visits on Saturdays/,
+  );
+});
+
+test("typed neighbourhoods must match the service area", () => {
+  const area = (name: string) => visitErrors({ ...details, area: name }, coverage, open).area;
+  assert.equal(area(" old harbour "), undefined);
+  assert.match(area("Springfield")!, /don’t visit Springfield.*Eastgate, Old Harbor/);
+  assert.match(area("Dunmore")!, /no longer visit Dunmore/);
+  assert.match(visitErrors({ ...details, address: "Old Harbor" }, coverage).address!, /street/);
+  assert.match(visitErrors({ ...details, brand: "Vellmar" }, coverage).brand!, /certification/);
+  assert.equal(readDraft("Book a washer in Old Harbor").area, "Old Harbor");
+  assert.equal(readDraft("Book a washer in Old Harbor").address, undefined);
+  assert.equal(fullAddress(details), "12 Sample Road, Old Harbor");
+  assert.equal(fullAddress({ address: "12 Sample Road, Old Harbor", area: "Old Harbor" }), "12 Sample Road, Old Harbor");
+});
+
+test("suggested times start from the requested date, then look earlier", () => {
+  assert.deepEqual(nextOpenings(open, "2026-12-04", 3), [
+    { day: "2026-12-07", window: "12:00-16:00" },
+    { day: "2026-12-07", window: "16:00-19:00" },
+    { day: "2026-12-03", window: "16:00-19:00" },
+  ]);
 });

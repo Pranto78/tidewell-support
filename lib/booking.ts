@@ -1,27 +1,30 @@
 import { randomUUID } from "node:crypto";
-import type { PoolClient } from "pg";
-import { z } from "zod";
+import type { Pool, PoolClient } from "pg";
+import {
+  appliances,
+  areaProblem,
+  closedDay,
+  closedWindow,
+  dayLabel,
+  exclusion,
+  firstDay,
+  formSchema,
+  fullAddress,
+  lastDay,
+  matchArea,
+  nextOpenings,
+  parseCoverage,
+  windows,
+  type Area,
+  type Details,
+  type Draft,
+  type Openings,
+} from "./visit-rules";
 
-export const windows = ["08:00-12:00", "12:00-16:00", "16:00-19:00"] as const;
-export const areas = [
-  "Harlow Bay Central",
-  "Eastgate",
-  "Marlow Heights",
-  "Pinecrest",
-  "Old Harbor",
-  "Fenwick",
-];
-export const appliances = [
-  "washing machine",
-  "dishwasher",
-  "electric dryer",
-  "refrigerator",
-  "freezer",
-  "electric oven",
-  "electric cooktop",
-  "built-in microwave",
-];
-const areaPattern = new RegExp("\\b(" + areas.join("|") + ")\\b", "i");
+type Queryable = Pool | PoolClient;
+
+// Neighbourhood names to spot in a chat message. The service-area document decides who we visit.
+export const areaPattern = /\b(Harlow Bay Central|Eastgate|Marlow Heights|Pinecrest|Old Harbou?r|Fenwick)\b/i;
 const patterns = [
   /\b(washer|washing machine)\b/i,
   /dish\s*washer/i,
@@ -33,76 +36,67 @@ const patterns = [
   /microwave/i,
 ];
 
-export const formSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(3)
-    .max(90)
-    .regex(/\S+\s+\S+/),
-  phone: z
-    .string()
-    .trim()
-    .regex(/^[\d+(). -]{7,24}$/)
-    .refine((p) => p.replace(/\D/g, "").length >= 7),
-  address: z.string().trim().min(5).max(150),
-  appliance: z.string().refine((a) => appliances.includes(a)),
-  brand: z.string().trim().min(1).max(60),
-  fault: z.string().trim().min(3).max(300),
-  day: z.iso.date(),
-  window: z.enum(windows),
-});
-export type Details = z.infer<typeof formSchema>;
-export type Draft = Partial<Details> & { confirm?: string };
 export type BookingResult = { reply: string; draft?: Draft; reason?: string; booked?: boolean };
 
-export function exclusion(text: string) {
-  if (/\b(gas(?:[- ]powered)?|propane)\b/i.test(text) && !/not gas|non-gas/i.test(text))
-    return "We can’t service gas appliances. Please contact a licensed gas specialist.";
-  if (/\b(vellmar|osterby)\b/i.test(text))
-    return "Vellmar and Osterby repairs require factory certification. Please contact the manufacturer.";
-  if (/dunmore|ashby/i.test(text))
-    return "We no longer visit Dunmore or Ashby. The office reviews existing warranty claims individually.";
-  if (
-    /commercial|restaurant|counter[- ]?top|toaster|kettle|coffee (maker|machine)|air condition|television|\btv\b|blender/i.test(
-      text,
-    )
-  )
-    return "We don’t service that equipment. We handle listed household appliances, including built-in microwaves only.";
-}
-
-function zone(address: string) {
-  const area = address.match(areaPattern)?.[0];
-  if (!area) return null;
-  return areas.slice(0, 3).some((a) => a.toLowerCase() === area.toLowerCase()) ? "A" : "B";
-}
-
-export function eligible(day: string, window: string, address: string, appliance: string) {
-  const area = zone(address);
+export function eligible(day: string, window: string, zone: Area["zone"], appliance: string) {
   const type = appliances.indexOf(appliance);
+  if (type < 0 || !windows.some((w) => w === window) || closedDay(day) || closedWindow(day, window)) return [];
   const weekday = new Date(day + "T00:00:00Z").getUTCDay();
-  if (
-    !area ||
-    type < 0 ||
-    !z.iso.date().safeParse(day).success ||
-    day < "2026-12-02" ||
-    day > "2026-12-31" ||
-    !windows.some((w) => w === window) ||
-    !weekday ||
-    (weekday === 6 && window === windows[2]) ||
-    ["2026-12-24", "2026-12-25", "2026-12-26"].includes(day)
-  )
-    return [];
   const staff: string[] = [];
-  if (area === "A" && type < 3 && weekday <= 5) staff.push("Tom Alvarez");
+  if (zone === "A" && type < 3 && weekday <= 5) staff.push("Tom Alvarez");
   if (type === 3 || type === 4) staff.push("Grace Lin");
   if (type >= 5 && weekday >= 2) staff.push("Dev Patel");
   if (weekday <= 4) staff.push("Sam Okafor");
   return staff;
 }
 
+export async function coverage(client: Queryable) {
+  const { rows } = await client.query("SELECT body FROM documents WHERE source='company/service-areas.md'");
+  return parseCoverage(rows[0]?.body ?? "");
+}
+
+type Slot = { day: string; window: string; tech: string; place: number };
+
+async function freeSlots(client: Queryable, zone: Area["zone"], appliance: string) {
+  const { rows } = await client.query(
+    `SELECT visit_day::text AS day, window_label, technician, place
+    FROM visits WHERE visit_day BETWEEN $1 AND $2`,
+    [firstDay, lastDay],
+  );
+  const taken = new Set(rows.map((r) => [r.day, r.window_label, r.technician, r.place].join("/")));
+  const slots: Slot[] = [];
+  for (let i = Number(firstDay.slice(-2)); i <= Number(lastDay.slice(-2)); i++) {
+    const day = "2026-12-" + String(i).padStart(2, "0");
+    for (const window of windows)
+      for (const tech of eligible(day, window, zone, appliance))
+        for (const place of [1, 2])
+          if (!taken.has([day, window, tech, place].join("/"))) slots.push({ day, window, tech, place });
+  }
+  return slots;
+}
+
+// Customers see open windows only, never technicians or how many places are left.
+function byDay(slots: Slot[]) {
+  const open: Openings = {};
+  for (const { day, window } of slots) {
+    open[day] ??= [];
+    if (!open[day].includes(window)) open[day].push(window);
+  }
+  return open;
+}
+
+export async function visitOptions(client: Queryable, areaName: string, appliance: string) {
+  const covered = await coverage(client);
+  const area = matchArea(areaName, covered);
+  const open =
+    area && appliances.includes(appliance)
+      ? byDay(await freeSlots(client, area.zone, appliance))
+      : undefined;
+  return { ...covered, open };
+}
+
 export function describe(d: Details) {
-  return [d.name, d.phone, d.address, d.brand + " " + d.appliance, d.fault, d.day + " " + d.window].join(
+  return [d.name, d.phone, fullAddress(d), d.brand + " " + d.appliance, d.fault, d.day + " " + d.window].join(
     " · ",
   );
 }
@@ -126,7 +120,7 @@ export function readDraft(text: string, previous: Draft = {}) {
   const draft = { ...previous };
   delete draft.confirm;
   const area = text.match(areaPattern)?.[0];
-  if (area && !draft.address?.toLowerCase().includes(area.toLowerCase())) draft.address = area;
+  if (area) draft.area = area;
   const type = patterns.findIndex((rx) => rx.test(text));
   if (type >= 0)
     draft.appliance =
@@ -172,116 +166,103 @@ export function visitDraft(text: string, recent: string[], previous?: Draft) {
   return readDraft(text, context);
 }
 
-function display(day: string) {
-  return new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 export async function booking(
   client: PoolClient,
   chat: string,
   draft: Draft,
   confirm = false,
 ): Promise<BookingResult> {
-  const { address = "", appliance = "", day = "", window } = draft;
-  const denied = exclusion([address, appliance, draft.brand, draft.fault].join(" "));
+  const { appliance = "", day = "", window = "" } = draft;
+  const denied = exclusion([appliance, draft.brand, draft.fault].join(" "));
   if (denied) return { reply: denied };
   if (day === "2026-12-01")
     return {
       reply: "Same-day requests need a free technician before 10 am and add $40.",
       reason: "Same-day visit",
     };
-  if (day && (!z.iso.date().safeParse(day).success || day < "2026-12-02" || day > "2026-12-31"))
+  if (day && (day < firstDay || day > lastDay))
     return {
       reply: "I can check dates from 2 to 31 December 2026 here.",
       reason: "Date outside the booking calendar",
     };
-  if (address && !zone(address))
+  const retry = { ...draft, confirm: undefined };
+  const covered = await coverage(client);
+  const area = draft.area ? matchArea(draft.area, covered) : undefined;
+  if (draft.area && !area)
     return {
-      reply: "That address is outside our six service areas. Check the neighbourhood before trying again.",
-      draft: { ...draft, confirm: undefined },
+      reply: areaProblem(draft.area, covered) + " Is the visit for one of these neighbourhoods?",
+      draft: retry,
     };
-  if (!address || !appliance)
+  if (!area || !appliance)
     return {
       reply:
-        "I can check availability for " +
+        "Happy to help! I can check availability for " +
         (appliance ? "your " + appliance : "a repair visit") +
-        (day ? " on " + display(day) : "") +
-        ". Complete the form below and select Check availability. You’ll review the visit before confirming.",
+        (day ? " on " + dayLabel(day) + " 2026" : "") +
+        ". Fill in the form below and you’ll see the open times. Nothing is reserved until you confirm.",
       draft,
     };
+  draft = { ...draft, area: area.name };
+  retry.area = area.name;
 
-  const { rows } = await client.query(`SELECT visit_day::text AS day, window_label, technician, place
-    FROM visits WHERE visit_day BETWEEN '2026-12-02' AND '2026-12-31'`);
-  function openings(date: string, label: string) {
-    return eligible(date, label, address, appliance).flatMap((tech) =>
-      [1, 2]
-        .filter(
-          (place) =>
-            !rows.some(
-              (r) => r.day === date && r.window_label === label && r.technician === tech && r.place === place,
-            ),
-        )
-        .map((place) => ({ tech, place })),
-    );
-  }
-  const available = window && day ? openings(day, window) : [];
+  const slots = await freeSlots(client, area.zone, appliance);
+  const open = byDay(slots);
+  const available = slots.filter((s) => s.day === day && s.window === window);
+  const visit = "your " + appliance + " in " + area.name;
   if (!available.length) {
-    const options: string[] = [];
-    for (let i = Math.max(2, Number(day.slice(-2))); i <= 31 && options.length < 3; i++) {
-      const date = "2026-12-" + String(i).padStart(2, "0");
-      for (const w of windows) if (openings(date, w).length) options.push(display(date) + " " + w);
-    }
+    const options = nextOpenings(open, day || firstDay);
     if (!options.length)
-      return { reply: "There are no later matching visits in December.", reason: "No available visit" };
-    const intro = day && window ? "That window is unavailable." : "Here are some options.";
+      return { reply: "There are no matching visits left in December.", reason: "No available visit" };
+    const asked = day && (window || !open[day]?.length);
+    const why = asked && (closedDay(day) ?? (window && closedWindow(day, window)));
     return {
       reply:
-        intro +
-        " Available windows include " +
-        options.slice(0, 3).join(", ") +
-        ". Please select a window and complete the form.",
-      draft: { ...draft, confirm: undefined },
+        (asked
+          ? `Sorry, ${dayLabel(day)}${window && ", " + window} is unavailable for ${visit}.${why ? " " + why : ""} `
+          : `I can help with ${visit}. `) +
+        "Available windows include:\n" +
+        options.map((s) => "• " + dayLabel(s.day) + ", " + s.window).join("\n") +
+        "\nPick the one that suits you in the form below.",
+      draft: retry,
     };
   }
   const checked = formSchema.safeParse(draft);
-  if (!checked.success || address.replace(areaPattern, "").replace(/[,.\s-]/g, "").length < 3)
+  if (!checked.success)
     return {
-      reply:
-        "Please include your full name, phone, street address with neighbourhood, appliance, brand and fault so I can check the visit.",
-      draft: { ...draft, confirm: undefined },
+      reply: `Good news, ${dayLabel(day)}, ${window} is open for ${visit}. Add the remaining details in the form below. Nothing is reserved until you confirm.`,
+      draft: retry,
     };
   const details = checked.data;
   if (!confirm || !draft.confirm)
     return {
-      reply:
-        "Please confirm this visit before I reserve it.\n" +
-        describe(details) +
-        "\nDiagnostic fee $79, waived if you approve the repair during the visit. " +
-        (zone(address) === "B" ? "Travel adds $25." : "No travel fee.") +
-        " An adult must be home for the full window.",
+      reply: [
+        "That time is open. Please confirm this visit before I reserve it.",
+        "When · " + dayLabel(day) + ", " + window,
+        "Where · " + fullAddress(details),
+        "Repair · " + details.brand + " " + appliance + ", " + details.fault,
+        "Contact · " + details.name + ", " + details.phone,
+        "Cost · $79 diagnostic fee, waived if you approve the repair during the visit. " +
+          (area.zone === "B" ? "Travel adds $25." : "No travel fee."),
+        "An adult must be home for the full window.",
+      ].join("\n"),
       draft: { ...details, confirm: randomUUID() },
     };
   for (const { tech, place } of available) {
     const result = await client.query(
       `INSERT INTO visits(id,chat,technician,visit_day,window_label,place,customer)
       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-      [draft.confirm, chat, tech, day, window, place, JSON.stringify(details)],
+      [draft.confirm, chat, tech, day, window, place, JSON.stringify({ ...details, address: fullAddress(details) })],
     );
     if (result.rowCount)
       return {
         reply:
-          "Your visit is booked for " +
-          display(day) +
+          "You’re all set! Your visit is booked for " +
+          dayLabel(day) +
           ", " +
           window +
           ". The technician will call before arriving. Please have an adult home for the whole window.",
         booked: true,
       };
   }
-  return { reply: "That window just filled up. Please select another time.", draft: details };
+  return { reply: "Sorry, that window just filled up. Please pick another open time below.", draft: details };
 }

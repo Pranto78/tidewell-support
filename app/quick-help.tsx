@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { Draft } from "@/lib/booking";
+import { useEffect, useRef, useState } from "react";
+import type { Draft } from "@/lib/visit-rules";
 import type { Message } from "@/lib/agent";
 import styles from "./chat.module.css";
 
 import Brand, { Mark } from "./brand";
+import VisitForm from "./visit-form";
 import {
-  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   CalendarCheck2,
@@ -103,9 +103,7 @@ function Sunrise() {
   );
 }
 
-type Choices = { appliances: string[]; areas: string[]; windows: readonly string[] };
-
-export default function QuickHelp({ appliances, areas, windows }: Choices) {
+export default function QuickHelp() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState<Draft>();
   const [editing, setEditing] = useState(false);
@@ -113,7 +111,6 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [pending, setPending] = useState("");
-  const [version, setVersion] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [retry, setRetry] = useState<string>();
@@ -184,7 +181,6 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
       if (data.draft && innerWidth <= 720) input.current?.blur();
       setEditing(false);
       setText("");
-      setVersion((n) => n + 1);
     } catch {
       setError("Connection interrupted. Refresh to check your last request before retrying.");
     } finally {
@@ -213,11 +209,6 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
     }
   }
 
-  function checkVisit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    void send("Check my visit details", { details: data });
-  }
   const welcome = !messages.length && !pending;
   return (
     <div className={styles.page}>
@@ -279,86 +270,12 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
                     </button>
                   </div>
                 ) : (
-                  <form key={version} className={styles.form} onSubmit={checkVisit}>
-                    <strong>
-                      <CalendarCheck2 size={19} /> Repair visit
-                    </strong>
-                    <button type="button" onClick={() => send("Cancel")} disabled={busy}>
-                      Cancel
-                    </button>
-                    <label>
-                      Full name
-                      <input
-                        required
-                        autoComplete="name"
-                        name="name"
-                        defaultValue={draft.name}
-                        maxLength={90}
-                      />
-                    </label>
-                    <label>
-                      Phone
-                      <input
-                        required
-                        autoComplete="tel"
-                        type="tel"
-                        name="phone"
-                        defaultValue={draft.phone}
-                        maxLength={24}
-                      />
-                    </label>
-                    <label className={styles.wide}>
-                      Street address and neighbourhood
-                      <input
-                        name="address"
-                        required
-                        defaultValue={draft.address}
-                        maxLength={150}
-                        placeholder="House number, street, neighbourhood"
-                      />
-                      <small>{areas.join(" · ")}</small>
-                    </label>
-                    <label>
-                      Appliance
-                      <select name="appliance" required defaultValue={draft.appliance || ""}>
-                        <option value="">Select appliance</option>
-                        {appliances.map((a) => (
-                          <option key={a}>{a}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Brand
-                      <input name="brand" required defaultValue={draft.brand} maxLength={60} />
-                    </label>
-                    <label className={styles.wide}>
-                      What’s wrong?
-                      <input name="fault" required minLength={3} maxLength={300} defaultValue={draft.fault} />
-                    </label>
-                    <label>
-                      Date in December 2026
-                      <input
-                        type="date"
-                        name="day"
-                        min="2026-12-02"
-                        max="2026-12-31"
-                        required
-                        defaultValue={draft.day}
-                      />
-                    </label>
-                    <label>
-                      Visit window
-                      <select name="window" required defaultValue={draft.window || ""}>
-                        <option value="">Select time</option>
-                        {windows.map((w) => (
-                          <option key={w}>{w}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <button disabled={busy} className={styles.wide}>
-                      Check availability <ArrowRight size={17} />
-                    </button>
-                  </form>
+                  <VisitForm
+                    draft={draft}
+                    busy={busy}
+                    onCheck={(details) => send("Check my visit details", { details })}
+                    onCancel={() => send("Cancel")}
+                  />
                 ))}
             </div>
           </div>
