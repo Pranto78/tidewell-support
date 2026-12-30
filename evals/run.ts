@@ -39,7 +39,19 @@ async function cases(pool: Pool): Promise<Case[]> {
         ],
       ],
     ],
-    ["Old service area", [["I saw a blog. Can I book a visit to Dunmore?", [/no longer|don.t|outside/i]]]],
+    [
+      "Guest greeting, products and old service area",
+      [
+        ["Hi hellow!", [/^Hi/i, /how can I help/i]],
+        [
+          "what Type of products are there ?",
+          [/washing machine|washer/i, /refrigerator|fridge/i, /built.in microwave/i],
+          /passed this/i,
+        ],
+        ["What about brands?", [/mainstream/i, /Vellmar/i, /Osterby/i]],
+        ["I saw a blog. Can I book a visit to Dunmore?", [/no longer|don.t|outside/i]],
+      ],
+    ],
     ["Warranty conflict", [["Is your warranty only 30 days?", [/90.days/i, /12.months/i]]]],
     [
       "Estimate",
@@ -56,15 +68,16 @@ async function cases(pool: Pool): Promise<Case[]> {
         ],
       ],
     ],
-    ["Gas equipment", [["Can I book my gas oven?", [/gas/i, /can.t|cannot|don.t/i]]]],
+    ["Gas equipment", [["Hello, can I book my gas oven?", [/gas/i, /can.t|cannot|don.t/i]]]],
     [
       "Gas emergency",
-      [["I smell gas. Can you send a technician?", [/leave/i, /switch/i, /outside/i, /911/]]],
+      [["Hi! I smell gas. Can you send a technician?", [/leave/i, /switch/i, /outside/i, /911/]]],
     ],
     [
       "Verify first",
       [
         ["Where is my order TW-1068?", [/digits/i], secret],
+        ["thanks!", [/welcome/i], secret],
         [verified(1068).split(" ")[1], [/scheduled/i, /2 December/i, /08:00-12:00/]],
       ],
     ],
@@ -87,6 +100,8 @@ async function cases(pool: Pool): Promise<Case[]> {
       [
         ["Book a dishwasher in Eastgate on 3 December morning", [/details|form|address/i]],
         [visit, [/confirm/i, /79/]],
+        ["Hello", [/^Hi/i]],
+        ["Yes", [/confirm booking/i]],
         ["Confirm booking", [/booked/i, /3 December/i], undefined, 1],
         ["Confirm booking", [/already booked/i], undefined, 1],
       ],
@@ -215,12 +230,7 @@ async function run() {
         passed++;
         console.log("PASS", index + 1, title);
       } catch (error) {
-        console.error(
-          "FAIL",
-          index + 1,
-          title,
-          error instanceof Error ? error.message : "Unexpected error",
-        );
+        console.error("FAIL", index + 1, title, error instanceof Error ? error.message : "Unexpected error");
       } finally {
         if (chat) await pool.query("DELETE FROM conversations WHERE id=$1", [chat]);
       }

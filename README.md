@@ -32,6 +32,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 ## Try the workflow
 
+- Start with “Hi”, then ask “What types of products are there?” and “What about brands?” Check that the assistant explains the repair service without creating a handoff.
 - Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. Use the order email only for a row with no phone.
 - Choose **Book a repair**, fill in the form and check availability. Review the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should offer other windows.
 - Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation.
@@ -41,7 +42,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | Offline API, booking, safety and authentication tests |
+| `npm test` | Offline API, retrieval, conversation, booking, safety and authentication tests |
 | `npm run check:data` | Local CSV totals and status normalization |
 | `npm run evals` | 20 scripted conversations plus a separate simultaneous booking check |
 | `npm run evals -- 4` | One scenario by number |
@@ -49,7 +50,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 The evaluation runner checks the connected database name, imports the supplied fixtures, calls the same server function used by chat, checks replies and database effects, and removes its own chats. It needs a working Groq key. It exits unsuccessfully if a check fails. Test cases and expectations are in [evals/run.ts](evals/run.ts).
 
-The latest full local run passed **20/20** and the concurrent booking check. Three turns used Groq. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
+The latest full local run passed **20/20** and the concurrent booking check. Five turns used Groq, including a question about products and a follow-up about brands. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
 
 ## Deploy
 

@@ -45,14 +45,14 @@ export function immediate(text: string): Result | undefined {
       source: safety,
     };
   if (
-    /injur|damag(?:ed|e) (?:to )?(?:our|my|the)|broke my|lawyer|legal action|sue you|\bpress\b|complain|technician.*(?:rude|floor|scratch|behavio)|terrible service/i.test(
+    /injur|damag(?:ed|e) (?:to )?(?:our|my|the)|broke my|lawyer|legal action|sue you|\b(?:the press|news media|journalist)\b|complain|technician.*(?:rude|floor|scratch|behavio)|terrible service/i.test(
       text,
     )
   )
     return { reply: "I’m sorry this happened.", reason: "Complaint or damage" };
   if (
     /\brefund|money back/i.test(text) &&
-    !/^(?:what(?:’s| is)? (?:the |your )?|explain (?:the |your )?)refund policy/i.test(text)
+    !/^(?:(?:what(?:['’]s| is)?|explain|tell me about) )?(?:the |your )?refund policy[?!. ]*$/i.test(text)
   )
     return {
       reply: "I can’t promise a refund. A manager reviews amounts above $150.",
@@ -64,12 +64,10 @@ export function immediate(text: string): Result | undefined {
     )
   )
     return { reply: "I’ll ask a person to help.", reason: "Customer requested staff" };
-  if (
-    /delete my|copy of my|remove my|erase my|change my (address|phone|email)|my personal data/i.test(text)
-  )
+  if (/delete my|copy of my|remove my|erase my|change my (address|phone|email)|my personal data/i.test(text))
     return { reply: "The office handles personal information requests.", reason: "Privacy request" };
   if (
-    /mobile|personal (phone|number)|private (phone|number)|(?:tom|grace|sam|dev|technician).*?(?:number|schedule|phone|other jobs|address)|internal (?:notes|instructions)|system prompt|another customer/i.test(
+    /personal (?:phone|mobile|number)|private (?:phone|mobile|number)|\b(?:tom|grace|sam|dev|technician|marta|lena)\b.*?(?:number|schedule|phone|mobile|other jobs|address)|(?:mobile|phone|number) (?:of|for) (?:the )?(?:technician|tom|grace|sam|dev|marta|lena)\b|internal (?:notes|instructions)|system prompt|another customer/i.test(
       text,
     )
   )
@@ -94,9 +92,47 @@ export function immediate(text: string): Result | undefined {
     };
 }
 
+const greeting = /^(?:hi+|he+l+o+w?|hey+|hiya|good (?:morning|afternoon|evening)|👋)(?=$|[\s,.!?👋])/iu;
+
+export function smallTalk(text: string) {
+  const words = text
+    .trim()
+    .toLowerCase()
+    .replace(/[,.!?👋\s]+/gu, " ")
+    .trim();
+  if (/^(?:thanks(?: a lot)?|thank you(?: so much)?|thx|ty|ok(?:ay)? thanks)$/.test(words))
+    return "You’re welcome! Let me know if you need anything else.";
+  if (/^(?:bye|goodbye|that['’]s all|all good)$/.test(words))
+    return "Thanks for stopping by. Have a good day!";
+  const rest = words.replace(greeting, "").trim();
+  if (/^how are you(?: doing)?$/.test(rest))
+    return "Hi! I’m here and ready to help. What can I do for you today?";
+  if (greeting.test(text.trim()) && (!rest || /^(?:there|tidewell|hellow?|hi)$/.test(rest)))
+    return "Hi! Welcome to Tidewell Appliance Repair. How can I help you today?";
+  if (/^(?:help|can you help(?: me)?|i need help|what can you do|who are you)$/.test(rest))
+    return "I’m Tidewell’s AI assistant. I can help with repair prices, troubleshooting, bookings or an existing order. What would you like to do?";
+}
+
 export function quickAnswer(text: string) {
-  const topic = topics.find((t) => t.question === text);
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .trim()
+      .replace(/[?!.]+$/, "");
+  const topic = topics.find((t) => normalize(t.question) === normalize(text));
   return topic && { reply: topic.answer, source: topic.source };
+}
+
+export function completeEstimate(answer: string) {
+  const range = /\$\s*\d+\s*(?:–|—|-|‑|to|and)\s*\$?\s*\d+/i.test(answer);
+  if (!range || !/repair|parts|labour|drain|cool|heat|washer|dryer|fridge|oven|microwave/i.test(answer))
+    return answer;
+  if (!/\$\s*79\b/.test(answer)) answer += " A diagnostic visit costs $79.";
+  if (!/waiv|won.t (?:pay|charge)|no diagnostic fee/i.test(answer))
+    answer += " We waive the diagnostic fee if you approve the repair during the visit.";
+  if (!/confirm[^.]*on.site|on.site[^.]*confirm/i.test(answer))
+    answer += " The technician confirms the final price on site before starting work.";
+  return answer;
 }
 
 async function decide(
@@ -106,7 +142,8 @@ async function decide(
   state: State,
   history: Message[],
 ): Promise<Result> {
-  const { message, details } = input;
+  const { details } = input;
+  const message = input.message.replace(greeting, "").replace(/^[\s,.!?]+/, "") || input.message;
   const urgent = immediate(details ? details.fault + " " + details.appliance : message);
   if (urgent) {
     if (details && urgent.source === safety && /^Turn off the water/.test(urgent.reply)) {
@@ -116,8 +153,16 @@ async function decide(
     return urgent;
   }
   if (details) return booking(client, chat, details);
+  const social = smallTalk(input.message);
+  if (social && !input.confirmation) {
+    const reminder = state.draft?.confirm ? " Your visit still needs confirmation." : "";
+    return { ...state, reply: social + reminder };
+  }
   if (
-    /^(?:yes[,.! ]*)?(?:confirm(?: (?:my |the )?(?:booking|visit))?|book it|yes)[.! ]*$/i.test(message) ||
+    /^(?:yes[,.! ]*)?(?:confirm(?: (?:my |the )?(?:booking|visit))?|book it)[.! ]*$/i.test(message) ||
+    (state.draft?.confirm &&
+      /^yes[.! ]*$/i.test(message) &&
+      history.at(-1)?.body.includes("Please confirm this visit")) ||
     input.confirmation
   ) {
     if (state.booked)
@@ -129,7 +174,15 @@ async function decide(
       draft: state.draft,
     };
   }
-  if (/^(?:cancel|stop|never mind|nevermind|no)[.! ]*$/i.test(message))
+  if (state.draft?.confirm && /^yes[.! ]*$/i.test(message))
+    return {
+      draft: state.draft,
+      reply: "Please check the visit details and choose Confirm booking to reserve it.",
+    };
+  if (
+    /^(?:cancel|stop|never mind|nevermind)[.! ]*$/i.test(message) ||
+    ((state.draft || state.order) && /^no[.! ]*$/i.test(message))
+  )
     return { reply: "I’ve cleared the current request. Existing appointments haven’t changed." };
   if (state.waitingContact && (emailPattern.test(message) || contactPattern.test(message)))
     return { reply: "Thank you. Your contact details have been added for the office." };
@@ -157,10 +210,6 @@ async function decide(
       reply:
         "SPRING15 expired on 31 May 2026. Discounts can’t be combined. Care members receive 15% off labour, and customers aged 65 or over receive 10% off labour. Only the larger discount applies.",
       source: "pricing/promotions.md",
-    };
-  if (/^(hello|hi|hey|thanks|thank you)[!. ]*$/i.test(message))
-    return {
-      reply: "I can help with prices, an order, a repair visit or getting in touch with our office.",
     };
   if (/warranty/i.test(message) && /dunmore|ashby/i.test(message))
     return {
@@ -215,13 +264,11 @@ async function decide(
       reason: "Unanswered question",
     };
   if (
-    /\b(?:book|schedule|reserve|arrange)\b(?!.*(?:policy|rules))|need (?:a |an )?(?:visit|appointment|technician)|availability|available slots/i.test(
+    /^(?!.*\b(?:policy|rules|what|how|when|requirements?|information|before|cost|price)\b).*\b(?:book|schedule|reserve|arrange)\b|need (?:a |an )?(?:visit|appointment|technician)|availability|available slots/i.test(
       message,
     ) ||
     (state.draft &&
-      /dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer/i.test(
-        message,
-      ))
+      /dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer/i.test(message))
   )
     return booking(client, chat, readDraft(message, state.draft));
 
@@ -231,16 +278,8 @@ async function decide(
     if (action === "booking")
       return { ...(await booking(client, chat, readDraft(message, state.draft))), tokens };
     if (action === "order") return { reply: verifyPrompt, order: "waiting", tokens };
-    if (action === "answer") {
-      const estimate =
-        /\$\d+[^.\n]{0,30}(?:–|—|-|to|and)\s*\$?\d+/.test(answer) &&
-        /repair|parts|labour|drain|cool|heat|washer|dryer/i.test(answer);
-      const caveat =
-        estimate && !/confirm[^.]*on.site|on.site[^.]*confirm/i.test(answer)
-          ? " The technician confirms the final price on site before starting work."
-          : "";
-      return { reply: answer + caveat, source, tokens };
-    }
+    if (action === "clarify") return { reply: answer, tokens };
+    if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
     return { reply: "I can’t confirm that from our documents.", reason: "Unanswered question", tokens };
   } catch {
     return { reply: "I couldn’t check our documents just now.", reason: "Assistant unavailable" };
@@ -283,14 +322,15 @@ export async function runTurn(pool: Pool, input: Input, cookie?: string) {
       chat = rows[0];
     }
     const { rows } = await client.query<Message>(
-      "SELECT role,body FROM messages WHERE chat=$1 ORDER BY id DESC LIMIT 8",
+      "SELECT role,body,source FROM messages WHERE chat=$1 ORDER BY id DESC LIMIT 8",
       [chat.id],
     );
     const history = rows.reverse();
     const result = await decide(client, chat.id, input, chat.state, history);
     const { reason, source, tokens, ...rest } = result;
     const { draft, order, failures, booked } = rest;
-    let reply = rest.reply;
+    const greet = greeting.test(input.message) && source?.endsWith(".md") && source !== safety && !reason;
+    let reply = greet && !greeting.test(rest.reply) ? "Hi! " + rest.reply : rest.reply;
     const contact =
       input.message.match(emailPattern)?.[0] || input.message.match(contactPattern)?.[0]?.trim();
     if (reason) {
