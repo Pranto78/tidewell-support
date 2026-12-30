@@ -3,26 +3,48 @@ import type { Details } from "@/lib/booking";
 import Workspace from "./workspace";
 
 export type Entry = {
-  id:string; updated:Date; preview?:string; messages?:number; status?:string;
-  reason?:string; summary?:string; contact?:string; customer?:Details; technician?:string; visit?:string;
+  id: string;
+  updated: Date;
+  preview?: string;
+  messages?: number;
+  status?: string;
+  reason?: string;
+  summary?: string;
+  contact?: string;
+  customer?: Details;
+  technician?: string;
+  visit?: string;
 };
-export type Transcript = {id:string; role:string; body:string; source?:string; created_at:Date};
-export type Day = {label:string; values:number[]};
+export type Transcript = { id: string; role: string; body: string; source?: string; created_at: Date };
+export type Day = { label: string; values: number[] };
 export type DashboardProps = {
-  email:string; error?:boolean; active:"Dashboard"|"Conversations"|"Handoffs"|"Bookings";
-  sections:{Conversations:Entry[]; Handoffs:Entry[]; Bookings:Entry[]};
-  selected?:Entry; transcript:Transcript[];
-  schedule:Day[]; activity:Day[]; statuses:{status:string;count:number}[];
-  refreshed:string;
+  email: string;
+  error?: boolean;
+  active: "Dashboard" | "Conversations" | "Handoffs" | "Bookings";
+  sections: { Conversations: Entry[]; Handoffs: Entry[]; Bookings: Entry[] };
+  selected?: Entry;
+  transcript: Transcript[];
+  schedule: Day[];
+  activity: Day[];
+  statuses: { status: string; count: number }[];
+  refreshed: string;
 };
 
 // StaffPage checks the database session before this component can read any records.
-export default async function Dashboard({email,tab,selected,error}:{
-  email:string;tab?:string;selected?:string;error?:boolean;
+export default async function Dashboard({
+  email,
+  tab,
+  selected,
+  error,
+}: {
+  email: string;
+  tab?: string;
+  selected?: string;
+  error?: boolean;
 }) {
-  const active=tab==="Conversations"||tab==="Handoffs"||tab==="Bookings"?tab:"Dashboard";
-  const pool=db();
-  const [chats,handoffs,bookings,visits,traffic,orders]=await Promise.all([
+  const active = tab === "Conversations" || tab === "Handoffs" || tab === "Bookings" ? tab : "Dashboard";
+  const pool = db();
+  const [chats, handoffs, bookings, visits, traffic, orders] = await Promise.all([
     pool.query<Entry>(`SELECT c.id,c.updated_at AS updated,m.preview,m.messages,
       CASE WHEN h.chat IS NOT NULL THEN 'Handoff'
         WHEN EXISTS(SELECT 1 FROM visits v WHERE v.chat=c.id) THEN 'Booked'
@@ -32,7 +54,9 @@ export default async function Dashboard({email,tab,selected,error}:{
       JOIN LATERAL (SELECT count(*)::int AS messages,
         left((array_agg(body ORDER BY id DESC) FILTER (WHERE role='user'))[1],180) AS preview
         FROM messages WHERE chat=c.id) m ON true ORDER BY c.updated_at DESC`),
-    pool.query<Entry>(`SELECT chat AS id,updated_at AS updated,reason,summary,contact FROM handoffs ORDER BY updated_at DESC`),
+    pool.query<Entry>(
+      `SELECT chat AS id,updated_at AS updated,reason,summary,contact FROM handoffs ORDER BY updated_at DESC`,
+    ),
     pool.query<Entry>(`SELECT chat AS id,id AS visit,created_at AS updated,customer,technician
       FROM visits WHERE chat IS NOT NULL ORDER BY visit_day,window_label`),
     pool.query<Day>(`SELECT to_char(d.day,'DD Mon') AS label,
@@ -50,13 +74,34 @@ export default async function Dashboard({email,tab,selected,error}:{
       SELECT to_char(days.day,'DD Mon') AS label,
         ARRAY[count(*) FILTER (WHERE role='user'),count(*) FILTER (WHERE role='assistant')]::int[] AS values
       FROM days LEFT JOIN events USING (day) GROUP BY days.day ORDER BY days.day`),
-    pool.query<{status:string;count:number}>("SELECT status,count(*)::int AS count FROM orders GROUP BY status ORDER BY count(*) DESC,status"),
+    pool.query<{ status: string; count: number }>(
+      "SELECT status,count(*)::int AS count FROM orders GROUP BY status ORDER BY count(*) DESC,status",
+    ),
   ]);
-  const sections={Conversations:chats.rows,Handoffs:handoffs.rows,Bookings:bookings.rows};
-  const current=selected?sections[active==="Dashboard"?"Conversations":active].find(e=>(e.visit||e.id)===selected):undefined;
-  const transcript=current?(await pool.query<Transcript>(
-    "SELECT id,role,body,source,created_at FROM messages WHERE chat=$1 ORDER BY id",[current.id])).rows:[];
-  return <Workspace email={email} error={error} active={active} sections={sections}
-    selected={current} transcript={transcript} schedule={visits.rows} activity={traffic.rows}
-    statuses={orders.rows} refreshed={new Date().toISOString()}/>;
+  const sections = { Conversations: chats.rows, Handoffs: handoffs.rows, Bookings: bookings.rows };
+  const current = selected
+    ? sections[active === "Dashboard" ? "Conversations" : active].find((e) => (e.visit || e.id) === selected)
+    : undefined;
+  const transcript = current
+    ? (
+        await pool.query<Transcript>(
+          "SELECT id,role,body,source,created_at FROM messages WHERE chat=$1 ORDER BY id",
+          [current.id],
+        )
+      ).rows
+    : [];
+  return (
+    <Workspace
+      email={email}
+      error={error}
+      active={active}
+      sections={sections}
+      selected={current}
+      transcript={transcript}
+      schedule={visits.rows}
+      activity={traffic.rows}
+      statuses={orders.rows}
+      refreshed={new Date().toISOString()}
+    />
+  );
 }
