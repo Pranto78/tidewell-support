@@ -1,34 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Tidewell Support
 
-## Getting Started
+A Next.js and TypeScript starter for appliance repair support. The customer page offers four reviewed quick answers through `POST /api/chat`. The staff page is closed while authentication is pending.
 
-First, run the development server:
+## Local setup
 
-```bash
+Use Node.js 24 and npm. From the repository root run
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [customer support](http://localhost:3000) or [the staff page](http://localhost:3000/staff). The starter runs without API keys or a database.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks
 
-## Learn More
+- `npm test` runs four API smoke tests.
+- `npm run lint` checks source files.
+- `npm run build` builds the production app and checks types.
+- `npm run check:data` verifies order counts and status normalization locally. Place the supplied folder at `tidewell-data-pack/` next to `package.json` for this command. It reads the CSV without writing to a database.
 
-To learn more about Next.js, take a look at the following resources:
+## Project structure
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Path | Purpose |
+| --- | --- |
+| `app/` | Customer UI, staff page and chat route |
+| `lib/` | Reviewed answers, question matching and order normalization |
+| `scripts/` | Local data validation |
+| `evals/` | Starter API tests |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Configuration and next steps
 
-## Deploy on Vercel
+Keep the supplied files and `.env.local` outside version control. For future integrations, copy `.env.example` to `.env.local` and supply the Neon connection strings, Groq key and staff secrets. Use a separate database for evaluations. Keep its URL out of deployment settings.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+For Vercel, import the repository with the Next.js preset and use the repository root.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Free-text AI chat, persistent order lookup, bookings, staff authentication, handoffs and the full conversation evaluation suite are still pending.

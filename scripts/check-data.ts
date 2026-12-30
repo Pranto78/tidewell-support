@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse } from "csv-parse/sync";
+import { z } from "zod";
 import { latestOrderStatuses } from "../lib/orders";
 
 const csv = readFileSync("tidewell-data-pack/orders.csv", "utf8");
-const rows = parse(csv, { columns: true, bom: true, skip_empty_lines: true });
+const orderRow = z.object({
+  order_id: z.string(),
+  updated_at: z.string(),
+  status: z.string(),
+});
+const rows = orderRow.array().parse(
+  parse(csv, { columns: true, bom: true, skip_empty_lines: true }),
+);
 const orders = latestOrderStatuses(rows);
 const counts: Record<string, number> = {};
 for (const { status } of orders.values()) {
