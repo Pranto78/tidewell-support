@@ -160,7 +160,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       .at(-1)!;
     if (
       !/^[^?.!]{5,180}\?$/.test(question) ||
-      /\d|@|https?|phone|email|address|password|contact|\bname\b/i.test(question)
+      /\d|@|https?|phone|email|address|password|contact|\bname\b|documents?|knowledge base/i.test(question)
     )
       return { action: "handoff" as const, answer: "", source: "", tokens };
     return { action, answer: question, source: "", tokens };

@@ -24,6 +24,7 @@ import {
 type State = {
   draft?: Draft;
   order?: string;
+  orderExpires?: number;
   /** The appliance we just asked about, so a plain "yes" can open the form. */
   offer?: string;
   failures?: number;
@@ -202,7 +203,12 @@ async function decide(
     return { ...state, reply: "Great! Is there anything else I can help with?" + menu };
   const findOrder = async () => ({
     draft: state.draft,
-    ...(await lookup(client, message, state.order, state.failures)),
+    ...(await lookup(
+      client,
+      message,
+      (state.orderExpires ?? 0) > Date.now() ? state.order : undefined,
+      state.failures,
+    )),
   });
   if (
     orderPattern.test(message) ||
@@ -316,7 +322,8 @@ async function decide(
     const { action, answer, source, tokens } = response;
     if (action === "social")
       return { ...state, reply: "Happy to help! Let me know if you need anything else.", tokens };
-    if (action === "off_topic" && unsure) return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
+    if (action === "off_topic" && unsure && /repair|fix|mend|service/i.test(message))
+      return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
     if (action === "off_topic")
       return {
         ...state,
@@ -399,7 +406,11 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         : await decide(client, chat.id, input, chat.state, history);
     const { reason, source, tokens, unavailable, ...rest } = result;
     const { order, failures } = rest;
-    const userMessage = input.details ? "Check my visit details" : privateInput(input.message);
+    const userMessage = input.details
+      ? "Check my visit details"
+      : reason?.startsWith("Refund")
+        ? input.message.replace(orderPattern, "[order]").replace(/\b\d{4}\b/g, "[digits]")
+        : privateInput(input.message);
 
     const booked = !!(rest.booked || chat.state.booked);
     const staff = !!(rest.staff ?? chat.state.staff);
@@ -431,7 +442,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       reply +=
         "\nI’ve passed this to " +
         (reason.startsWith("Refund") ? "the office for manager review" : "the office") +
-        ". Expect a reply here within one business day.\nFor urgent help call " +
+        ". They’ll reply here within one business day.\nUrgent? Call " +
         office +
         "." +
         (contact ? "" : "\nFor a callback, send your name and phone number.");
@@ -459,6 +470,8 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       JSON.stringify({
         draft,
         order,
+        orderExpires:
+          order && order !== "waiting" ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,
         offer: rest.offer,
         failures: failures ?? chat.state.failures,
         booked,

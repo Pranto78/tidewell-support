@@ -37,7 +37,12 @@ function orderCard({ id, appliance, status, day, window_label }: Order) {
 export const hiddenOrder =
   "Order details hidden. Enter the order ID and last four phone digits to check again.";
 export function privateInput(body: string) {
-  return orderPattern.test(body) || /^\s*\d{4}\s*$/.test(body) ? "Order details submitted" : body;
+  return orderPattern.test(body) ||
+    /^\s*[,.:/-]?\s*\d{4}\b|(?:last (?:4|four)(?: digits)?|phone|ending in)\s*(?:are|is|:)?\s*\d{4}\b/i.test(
+      body,
+    )
+    ? "Order details submitted"
+    : body;
 }
 
 const askForProof =
@@ -54,6 +59,13 @@ export async function lookup(client: PoolClient, message: string, pending?: stri
         "Please contact the office for verification help at (555) 010-0100." + buttons(["Ask the office"]),
       failures,
     };
+  if (/\b(?:mr|mrs|ms|dr)\.?\s+\w+|someone else['’]?s|another person['’]?s|\bby name\b/i.test(message))
+    return {
+      reply:
+        "I can’t look up orders by name. To check your own order, enter its ID and the last four digits of the phone number on it." +
+        buttons(["Ask the office"]),
+      failures,
+    };
   const match = message.match(orderPattern);
   if (!match && lostId.test(message))
     return {
@@ -63,14 +75,14 @@ export async function lookup(client: PoolClient, message: string, pending?: stri
       failures,
     };
   const id = match ? "TW-" + match[1] : pending;
-  if (!id || id === "waiting" || (!match && !/^\d{4}$/.test(message.trim())))
+  if (!id || id === "waiting" || (!match && asksTracking(message)))
     return { reply: askForOrder, order: "waiting", failures };
   // Never treat a second order ID, email address, or an incidental year as phone proof.
   const proof = match ? message.slice(match.index! + match[0].length).trim() : message.trim();
   const digits = proof.match(
     /^(?:[,.:/-]\s*)?(\d{4})(?:$|\s+(?:when|was|please|what|where|can)\b)|(?:last (?:4|four)(?: digits)?|phone|ending in)\s*(?:are|is|:)?\s*(\d{4})\b/i,
   );
-  if (!digits || orderPattern.test(proof) || emailPattern.test(proof))
+  if (!digits || orderPattern.test(proof) || emailPattern.test(message))
     return { reply: askForProof, order: id, failures };
   const suffix = digits[1] || digits[2];
   // Limit attempts per reference across browsers and new conversations.

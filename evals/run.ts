@@ -261,6 +261,7 @@ async function checkTracking(pool: Pool) {
     const leak = /TW-\d{4}|dishwasher|scheduled|december|1234/i;
     const named = await ask({ message: "Can you give me mr. taz order ID please" }, booked);
     assert.doesNotMatch(named.reply, leak);
+    assert.match(named.reply, /by name/i);
     assert.match(named.reply, /digits/i);
     assert.doesNotMatch(JSON.stringify((await openChat(pool, found.token, found.chat))?.messages), leak);
     assert.doesNotMatch(JSON.stringify(await listChats(pool, found.token)), leak);
@@ -287,6 +288,11 @@ async function checkTracking(pool: Pool) {
     assert.doesNotMatch(stranger.reply, /december|scheduled|dishwasher/i);
     const nothing = await ask({ message: "I need a order to track" }, stranger);
     assert.doesNotMatch(nothing.reply, new RegExp(id));
+    const stale = await ask({ message: "Track " + id });
+    await pool.query("UPDATE conversations SET state = state || '{\"orderExpires\":1}' WHERE id=$1", [
+      stale.chat,
+    ]);
+    assert.doesNotMatch((await ask({ message: "1234" }, stale)).reply, leak);
     console.log("PASS separate new booking tracking check");
   } finally {
     await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);

@@ -33,10 +33,16 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 ## Try the workflow
 
 - Start with “Hi”, then ask “What types of products are there?” and “What about brands?” Check that the assistant explains the repair service without creating a handoff.
-- Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. Use the order email only for a row with no phone.
+- Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. A name, email or browser cookie never replaces the ID and last four phone digits. If an order has no phone, ask the office for help. A pending ID expires after five minutes. On reopening a chat, tracking results are hidden.
 - Choose **Book a repair**, fill in the form and click **Review my visit**. Check the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should show an error beside the visit window and offer other times. The confirmation gives an order ID such as TW-2001. Start a new chat, choose **Order status** and enter that ID with the last four phone digits to track it. Choosing **Other** and typing a neighbourhood outside the service area should also show an error.
 - Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation. Reply from the handoff. Within about 8 seconds the customer’s chat list shows a red badge, and the reply appears in that chat. The assistant then stays quiet until the customer chooses **Back to the assistant**.
 - The demo stores transcripts. Use fictional details. There are no outgoing messages, actual technician dispatches or payments.
+
+## AI Config
+
+In **Staff → AI Config**, choose GPT-OSS 120B or 20B. Both support [strict structured output](https://console.groq.com/docs/structured-outputs). Save with the key field blank to keep your current key. Enter a Groq key to replace it or choose **Remove saved key** to return to the server’s `GROQ_API_KEY`. The app checks new keys against Groq’s model list and stores them encrypted. Re-enter a saved key after rotating `SESSION_SECRET`.
+
+The assistant retries a rejected or rate-limited saved key once with the environment key. [Groq limits](https://console.groq.com/docs/rate-limits) apply across an organization, so two keys can share a quota. The demo budget still applies. Existing installations need the `ai_config` table at the end of `scripts/schema.sql` in each database.
 
 ## Verify
 
@@ -50,10 +56,10 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 The evaluation runner checks the connected database name, imports the supplied fixtures, calls the same server function used by chat, checks replies and database effects, and removes its own chats. It needs a working Groq key. It exits unsuccessfully if a check fails. Test cases and expectations are in [evals/run.ts](evals/run.ts).
 
-A full local run needs about six Groq requests. The free plan allows 100 requests a day, and cases that need the model fail once that is used up. The latest run with quota available passed **20/20**. Six turns used Groq, including questions about products, brands and refrigerator troubleshooting. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
+The latest run passed **23/23** plus the separate checks. Four turns used Groq. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
 
 ## Deploy
 
 Import this repository into Vercel using the Next.js preset and repository root. Seed the target app database locally before testing the deployment. Add only `DATABASE_URL`, `SESSION_SECRET`, `GROQ_API_KEY` and `AI_MODEL` to the production environment. Keep preview builds isolated from production. Use HTTPS for staff sign-in. Test both pages in a private browser and deliver access details privately.
 
-Staff sessions expire after 30 minutes of inactivity or eight hours total. The app limits staff sign-in to ten attempts per minute for the single account and chat to 20 submissions per minute per visitor IP on Vercel. Each database has a 300-call model allowance for this demo. When calls fail or the allowance is exhausted, the office receives a handoff. Check the provider quota before review.
+Staff sessions expire after 30 minutes of inactivity or eight hours total. The app limits staff sign-in to ten attempts per minute for the single account and chat to 20 submissions per minute per visitor IP on Vercel. Each database has a 300-call model allowance for this demo. If generation fails or the allowance runs out, the assistant still offers booking and other built-in options. Check the provider quota before review.

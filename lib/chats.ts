@@ -52,13 +52,16 @@ export async function openChat(pool: Pool, token: string, id: string): Promise<O
   ]);
   return {
     id,
-    messages: rows.map(({ role, body, source }) => {
+    messages: rows.map(({ role, body, source }, index) => {
       if (role === "user")
         body = body.startsWith("Check this visit") ? "Check my visit details" : privateInput(body);
       if (role === "assistant") {
         if (source === "Verified order" || /Order ID · TW-|Which order would you like to check/i.test(body))
           body = hiddenOrder;
-        if (/Please confirm this visit/i.test(body) && !chat.state.draft?.confirm)
+        if (
+          /Please confirm this visit/i.test(body) &&
+          (index !== rows.length - 1 || !chat.state.draft?.confirm)
+        )
           body = "Visit details reviewed.";
       }
       return { role, body, source };
