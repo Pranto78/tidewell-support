@@ -20,14 +20,14 @@ import {
   type Draft,
   type Openings,
 } from "./visit-rules";
-import { otherItem } from "./scope";
+import { mentionsSupported, otherItem } from "./scope";
 
 type Queryable = Pool | PoolClient;
 
 // Neighbourhood names to spot in a chat message. The service-area document decides who we visit.
 export const areaPattern = /\b(Harlow Bay Central|Eastgate|Marlow Heights|Pinecrest|Old Harbou?r|Fenwick)\b/i;
 const patterns = [
-  /\b(washer|washing machine)\b/i,
+  /\b(washers?|washing machines?)\b/i,
   /dish\s*washer/i,
   /dryer/i,
   /\bfrid?ge?s?\b|refrig/i,
@@ -111,6 +111,12 @@ export function requestsVisit(text: string) {
   if (/\b(?:book|booking|schedule|reserve|arrange|availability|available slots?)\b/i.test(text)) return true;
   if (
     /(?:^|\b(?:please|then|ok(?:ay)?|now|and|can you|could you)[, ]+)(?:fix|repair) (?:my|our)\b/i.test(text)
+  )
+    return true;
+  if (
+    mentionsSupported(text) &&
+    /\brepairs?[.! ]*$/i.test(text) &&
+    !/^(?:do|does|can|how|what|which|who|is|should)\b/i.test(text)
   )
     return true;
   const service =
@@ -219,7 +225,7 @@ export async function booking(
         "I can check availability for " +
         (appliance ? "your " + appliance : "a repair visit") +
         (day ? " on " + dayLabel(day) + " 2026" : "") +
-        ". Fill in the form below and you’ll see the open times. Nothing is reserved until you confirm.",
+        ". Fill in the form below. Nothing is reserved until you confirm.",
       draft,
     };
   draft = { ...draft, area: area.name };

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { immediate } from "../lib/agent";
-import { visitDraft } from "../lib/booking";
-import { asksInternal, leaksInternal, otherItem, parseRepairs, unknownItem } from "../lib/scope";
+import { requestsVisit, visitDraft } from "../lib/booking";
+import { applianceButtons, choiceMessage, saysNo, saysYes, withKind } from "../lib/choices";
+import { asksAreas, asksInternal, asksOverview, leaksInternal, otherItem, unknownItem } from "../lib/scope";
+import { appliances } from "../lib/visit-rules";
 
 test("items we don't repair are recognised", () => {
   for (const [message, item] of [
@@ -102,10 +104,63 @@ test("a model answer with internal details is stopped", () => {
   assert.equal(leaksInternal("A diagnostic visit is $79. Internal parts may need replacing."), false);
 });
 
-test("the repair list comes from the appliance document", () => {
-  const document =
-    "# Appliances\n\n## We repair\n\n- Washing machines\n- Dishwashers\n\n## We do not repair\n\n- Kettles";
-  assert.deepEqual(parseRepairs(document), ["Washing machines", "Dishwashers"]);
+test("general questions get the service list without the model", () => {
+  for (const message of [
+    "What is this company offers?",
+    "what is the service?",
+    "what do you offer",
+    "What do you do?",
+    "what Type of products are there ?",
+    "Which appliances do you fix?",
+    "services",
+  ])
+    assert.equal(asksOverview(message), true, message);
+  for (const message of [
+    "What is the service fee?",
+    "What discounts do you offer?",
+    "What does a repair cost?",
+    "What is wrong with my fridge?",
+    "what should I do before the repair",
+    "What about brands?",
+    "What is your refund policy?",
+    "What parts do you offer?",
+  ])
+    assert.equal(asksOverview(message), false, message);
+});
+
+test("questions about where we work get the list of areas", () => {
+  for (const message of [
+    "where is your service area",
+    "Do you cover my area?",
+    "Where do you work?",
+    "which areas",
+  ])
+    assert.equal(asksAreas(message), true, message);
+  for (const message of [
+    "Where is my order?",
+    "How much is travel to your areas?",
+    "What does the warranty cover?",
+  ])
+    assert.equal(asksAreas(message), false, message);
+});
+
+test("every appliance button opens the booking form for that appliance", () => {
+  const labels = applianceButtons.match(/(?<=› ).+/g)!;
+  assert.equal(labels.length, appliances.length);
+  labels.forEach((label, i) => {
+    const message = choiceMessage(label);
+    assert.equal(requestsVisit(message), true, message);
+    assert.equal(visitDraft(message, []).appliance, appliances[i], message);
+  });
+});
+
+test("short answers follow the question just asked", () => {
+  for (const text of ["yes", "Yes, book a repair", "ok", "yeah please"])
+    assert.equal(saysYes(text), true, text);
+  for (const text of ["yes but how much?", "no", "ok thanks bye"]) assert.equal(saysYes(text), false, text);
+  assert.equal(saysNo("No, something else"), true);
+  assert.equal(withKind("electric", "dryer"), "electric dryer");
+  assert.equal(withKind("electric", "dishwasher"), "electric");
 });
 
 test("an item we turned away does not reach the booking form", () => {

@@ -44,7 +44,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 | --- | --- |
 | `npm test` | Offline API, retrieval, conversation, booking, safety and authentication tests |
 | `npm run check:data` | Local CSV totals and status normalization |
-| `npm run evals` | 22 scripted conversations plus separate checks for simultaneous bookings, order tracking, browser privacy and staff replies |
+| `npm run evals` | 23 scripted conversations plus separate checks for simultaneous bookings, order tracking, browser privacy and staff replies |
 | `npm run evals -- 4` | One scenario by number |
 | `npm run lint` and `npm run build` | Lint, type checks and production build |
 

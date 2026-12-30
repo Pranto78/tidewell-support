@@ -78,8 +78,9 @@ const schema = z.toJSONSchema(output);
 
 export async function answerWithDocs(client: PoolClient, message: string, history: Turn[]) {
   // Keep contact details, verification turns and complete booking forms out of model history.
+  // Published answers carry a document name, so they are always safe to keep.
   const safeHistory = history.filter(
-    (t) => !/@|·|\bTW[\s-]?\d{4}\b|\d{4}|verify those details/i.test(t.body),
+    (t) => t.source?.endsWith(".md") || !/@|·|\bTW[\s-]?\d{4}\b|\d{4}|verify those details/i.test(t.body),
   );
   const prior = safeHistory
     .filter((t) => t.role === "user")
@@ -92,35 +93,50 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
   );
   const lastSource = safeHistory.findLast((t) => t.role === "assistant" && t.source)?.source;
   const docs = retrieve(rows, message, prior, lastSource);
+  // Buttons and lists become plain sentences, or the model copies their marks and breaks its own format.
   const redacted = (s: string) =>
-    s.replace(/\S+@\S+/g, "[email]").replace(/(?:\+?\d[\s().-]*){4,}/g, "[number]");
+    s
+      .replace(/\n(?:›|•|📍) /g, ", ")
+      .replace(/\n/g, " ")
+      .replace(/\S+@\S+/g, "[email]")
+      .replace(/(?:\+?\d[\s().-]*){4,}/g, "[number]");
   // A demo-wide ceiling, separate from the per-visitor HTTP limit.
   const {
     rows: [budget],
   } = await client.query("SELECT nextval('model_call_count') AS calls");
   if (Number(budget.calls) > 300) throw Error("Demo model budget reached");
   const groq = new Groq({ maxRetries: 0, timeout: 14500 });
-  const response = await groq.chat.completions.create({
-    model: process.env.AI_MODEL || "openai/gpt-oss-120b",
+  const request = {
     temperature: 0,
-    reasoning_effort: "low",
+    reasoning_effort: "low" as const,
     max_completion_tokens: 750,
     response_format: {
-      type: "json_schema",
+      type: "json_schema" as const,
       json_schema: { name: "support_reply", strict: true, schema },
     },
     messages: [
       {
-        role: "system",
+        role: "system" as const,
         content: systemPrompt(docs),
       },
       ...safeHistory.slice(-4).map((t) => ({
         role: t.role === "user" ? ("user" as const) : ("assistant" as const),
         content: redacted(t.body).slice(0, 400),
       })),
-      { role: "user", content: redacted(message) },
+      { role: "user" as const, content: redacted(message) },
     ],
-  });
+  };
+  const response = await groq.chat.completions
+    .create({ ...request, model: process.env.AI_MODEL || "openai/gpt-oss-120b" })
+    .catch((error) => {
+      // Each model has its own limit. The smaller one keeps answers coming when the main one is busy or sends a broken reply.
+      if (
+        error instanceof Groq.APIError &&
+        (error.status === 429 || error.status === 400 || (error.status ?? 0) >= 500)
+      )
+        return groq.chat.completions.create({ ...request, model: "openai/gpt-oss-20b" });
+      throw error;
+    });
   const tokens = {
     input: response.usage?.prompt_tokens ?? 0,
     output: response.usage?.completion_tokens ?? 0,

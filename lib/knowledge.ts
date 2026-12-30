@@ -1,27 +1,45 @@
-// Reviewed public answers for the starter UI. Keep raw client files off the web.
-export const topics = [
+// Reviewed public answers for common questions. "Label · value" lines show as a card.
+const waived = "The $79 is waived if you approve the repair during the visit.";
+const priceSource = "pricing/price-list-march-2026.md";
+
+export function visitPrice(travel = "$25 in Pinecrest, Old Harbor and Fenwick. None in our other areas") {
+  return {
+    reply: ["Here’s what a visit costs.", "Diagnostic visit · $79", "Travel fee · " + travel, waived].join(
+      "\n",
+    ),
+    source: priceSource,
+  };
+}
+
+const topics = [
+  { question: /^how much is a visit$/, ...visitPrice() },
   {
-    question: "How much is a visit?",
-    source: "pricing/price-list-march-2026.md",
-    answer:
-      "A diagnostic visit costs $79. We waive that fee if you approve the repair during the visit. Travel to Zone B adds $25.",
-  },
-  {
-    question: "Do you cover my area?",
-    source: "company/service-areas.md",
-    answer:
-      "We cover Harlow Bay Central, Eastgate and Marlow Heights without a travel fee. Pinecrest, Old Harbor and Fenwick are in Zone B, with a $25 travel fee.",
-  },
-  {
-    question: "What does the warranty cover?",
+    question: /^what does the warranty cover$/,
     source: "policies/warranty-policy.md",
-    answer:
-      "We cover labour for 90 days and parts we install for 12 months. If the same fault returns and qualifies for warranty service, the visit has no diagnostic or travel fee.",
+    reply:
+      "Here’s what our warranty covers.\nLabour · 90 days\nParts we install · 12 months\nIf the same fault returns and qualifies, the visit is free.",
   },
   {
-    question: "When can I call?",
-    source: "company/about-tidewell.md",
-    answer:
-      "Our office is open Monday to Friday, 8 am to 6 pm, and Saturday, 9 am to 2 pm. We’re closed on Sundays and holidays.",
+    question:
+      /^(?:what about |which |what |all )?(?:the )?brands?(?: do you (?:repair|fix|service|cover|support))?$|^do you (?:repair|fix) all brands$/,
+    source: "company/appliances-we-service.md",
+    reply:
+      "We repair all mainstream brands.\nThe two exceptions are Vellmar and Osterby, which need factory certification.",
   },
-] as const;
+  {
+    question:
+      /^when can i call$|^(?:what are |when are )?(?:your |the )?(?:opening|office|business|working) hours$|^when are you open$|^what time do you (?:open|close)$/,
+    source: "company/about-tidewell.md",
+    reply:
+      "Here are our office hours.\nMonday to Friday · 8 am to 6 pm\nSaturday · 9 am to 2 pm\nSunday and holidays · Closed",
+  },
+];
+
+export function quickAnswer(text: string) {
+  const question = text
+    .toLowerCase()
+    .trim()
+    .replace(/[?!. ]+$/, "");
+  const topic = topics.find((t) => t.question.test(question));
+  return topic && { reply: topic.reply, source: topic.source };
+}

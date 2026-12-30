@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appliancePrompt, completeEstimate, immediate, quickAnswer, smallTalk } from "../lib/agent";
+import { completeEstimate, immediate, smallTalk } from "../lib/agent";
+import { applianceQuestion, simpleChecks } from "../lib/choices";
+import { quickAnswer } from "../lib/knowledge";
 import { retrieve } from "../lib/retrieval";
 
 const appliances = "company/appliances-we-service.md";
@@ -23,28 +25,60 @@ test("greetings, thanks and help are conversational without a provider call", ()
   for (const greeting of ["Hi", "Hi hellow", "hello!", "Hey there", "Good morning", "👋", "Hii 👋"])
     assert.match(smallTalk(greeting)!, /^Hi!.*how can I help/i);
   assert.match(smallTalk("Thanks!")!, /welcome/i);
-  assert.match(smallTalk("Can you help me?")!, /booking/i);
+  assert.match(smallTalk("Can you help me?")!, /› Book a repair/);
   assert.equal(quickAnswer("how much is a visit!")?.source, price);
 });
 
-test("appliance selections move on to the symptom or necessary type", () => {
-  assert.match(appliancePrompt("Freeze")!, /freezer or a refrigerator/i);
+test("an appliance name asks whether it needs a repair, or which type it is", () => {
+  const ask = (text: string) => applianceQuestion(text)?.reply;
+  assert.match(ask("Freeze")!, /freezer or a refrigerator/i);
   for (const text of ["refrigerator", "my fridge!", "It's a refrigerator."]) {
-    const reply = appliancePrompt(text)!;
+    const reply = ask(text)!;
     assert.match(reply, /your refrigerator/i);
     assert.doesNotMatch(reply, /freezer|office/i);
   }
-  assert.match(appliancePrompt("Freezer")!, /your freezer/i);
-  assert.match(appliancePrompt("washer")!, /washing machine/i);
-  assert.match(appliancePrompt("oven")!, /electric or gas/i);
-  assert.match(appliancePrompt("microwave")!, /built in/i);
+  for (const [text, offer] of [
+    ["Dishwashers", "dishwasher"],
+    ["dishwaser", "dishwasher"],
+    ["my old dish washer is not working", "dishwasher"],
+    ["Freezer", "freezer"],
+    ["washers", "washing machine"],
+    ["refrigarator", "refrigerator"],
+    ["my frige stop working", "refrigerator"],
+    ["Built-in microwaves", "built-in microwave"],
+    ["electric dryer", "electric dryer"],
+  ])
+    assert.equal(applianceQuestion(text)?.offer, offer, text);
+  assert.match(ask("dishwasher")!, /^Do you need your dishwasher repaired\?\n› Yes, book a repair\n› No/);
+  assert.match(ask("oven")!, /electric or gas\?\n› Electric oven\n› Gas oven/);
+  assert.match(ask("microwave")!, /built in/i);
+  assert.match(ask("Refrigerators and freezers")!, /freezer or a refrigerator/);
   for (const message of [
     "my fridge is too warm",
     "book a refrigerator repair",
     "gas oven",
     "my fridge is smoking",
+    "trimmer",
+    "laptop",
+    "yes",
   ])
-    assert.equal(appliancePrompt(message), undefined);
+    assert.equal(applianceQuestion(message), undefined, message);
+});
+
+test("known problems get only the documented checks", () => {
+  const fridge = simpleChecks("not cooling", ["Freeze", "refrigerator"])!;
+  assert.match(fridge.reply, /door seals.*\n.*vents.*\n.*37 F/);
+  assert.equal(fridge.offer, "refrigerator");
+  assert.match(simpleChecks("my washer won't drain", ["dishwasher"])!.reply, /pump filter/);
+  assert.equal(simpleChecks("my dryer takes too long", [])!.offer, "electric dryer");
+  assert.match(simpleChecks("my oven has no power", [])!.reply, /breaker/);
+  for (const [text, recent] of [
+    ["not cooling", []],
+    ["not cooling", ["my gas dryer"]],
+    ["What will my washer that won't drain cost to fix?", []],
+    ["my freezer is noisy", []],
+  ] as [string, string[]][])
+    assert.equal(simpleChecks(text, recent), undefined, text);
 });
 
 test("a greeting never consumes a real question, emergency or staff request", () => {

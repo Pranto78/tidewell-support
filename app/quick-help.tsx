@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { choiceMessage } from "@/lib/choices";
 import type { Draft } from "@/lib/visit-rules";
 import type { ChatSummary, Message, OpenChat } from "@/lib/chats";
 import styles from "./chat.module.css";
@@ -28,7 +29,6 @@ import {
   X,
 } from "lucide-react";
 
-const bookVisit = "Book a repair visit";
 const resume = "Back to the assistant";
 const openKey = "tidewell-open-chat";
 // The server can't see browser storage. This sets the same attributes React sets once it starts.
@@ -37,13 +37,13 @@ if(sessionStorage.getItem("${openKey}"))d.opening="true";
 if(localStorage.getItem("${foldKey}")==="yes")d.folded="true"}catch(e){}`;
 const noUpdates = () => () => {};
 const shortcuts = [
-  { label: "Visit prices", message: "How much is a visit?", Icon: Tag },
-  { label: "Service areas", message: "Do you cover my area?", Icon: MapPin },
-  { label: "Order status", message: "Check my order status", Icon: PackageSearch },
-  { label: "Book a repair", message: bookVisit, Icon: CalendarCheck2 },
+  { label: "Visit prices", Icon: Tag },
+  { label: "Service areas", Icon: MapPin },
+  { label: "Order status", Icon: PackageSearch },
+  { label: "Book a repair", Icon: CalendarCheck2 },
 ];
 
-function Reply({ message }: { message: Message }) {
+function Reply({ message, onPick }: { message: Message; onPick?: (label: string) => void }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -53,7 +53,7 @@ function Reply({ message }: { message: Message }) {
   }, [copied]);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(message.body);
+      await navigator.clipboard.writeText(message.body.replace(/^› /gm, "• "));
       setCopied(true);
       setFailed(false);
     } catch {
@@ -79,7 +79,7 @@ function Reply({ message }: { message: Message }) {
       )}
       <div>
         <strong>{message.role === "staff" ? "Lena from the office" : "Tidewell"}</strong>
-        <ReplyText body={message.body} />
+        <ReplyText body={message.body} onPick={onPick} />
         <div className={styles.source}>
           {source && (
             <span>
@@ -395,7 +395,11 @@ export default function QuickHelp() {
           ) : (
             <div ref={log} className={styles.log} role="log" aria-live="polite">
               {messages.map((item, i) => (
-                <Reply message={item} key={i} />
+                <Reply
+                  message={item}
+                  key={i}
+                  onPick={busy || staff ? undefined : (label) => send(choiceMessage(label))}
+                />
               ))}
               {pending ? (
                 <>
@@ -484,7 +488,12 @@ export default function QuickHelp() {
             />
             <div className={styles.actions}>
               {!welcome && !draft && !booked && !staff && (
-                <button className={styles.book} type="button" onClick={() => send(bookVisit)} disabled={busy}>
+                <button
+                  className={styles.book}
+                  type="button"
+                  onClick={() => send(choiceMessage("Book a repair"))}
+                  disabled={busy}
+                >
                   <CalendarCheck2 size={16} />
                   Book a repair
                 </button>
@@ -513,8 +522,8 @@ export default function QuickHelp() {
           </form>
           {welcome && (
             <div className={styles.shortcuts}>
-              {shortcuts.map(({ label, message, Icon }) => (
-                <button key={label} disabled={busy} onClick={() => send(message)}>
+              {shortcuts.map(({ label, Icon }) => (
+                <button key={label} disabled={busy} onClick={() => send(choiceMessage(label))}>
                   <span>
                     <Icon size={19} />
                   </span>

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { POST } from "../app/api/chat/route";
-import { immediate, quickAnswer } from "../lib/agent";
+import { immediate } from "../lib/agent";
+import { quickAnswer } from "../lib/knowledge";
 import { eligible, readDraft, requestsVisit, visitDraft } from "../lib/booking";
 import { trackPattern } from "../lib/lookup";
 import { exclusion, fullAddress, nextOpenings, parseCoverage, visitErrors } from "../lib/visit-rules";
@@ -62,6 +63,8 @@ test("repair requests with a deadline and booking questions start a visit", () =
     "I need it repaired",
     "Please send someone",
     "ok then fix my washing machine",
+    "Book an electric oven repair",
+    "dishwasher repair",
     "Book it",
   ])
     assert.equal(requestsVisit(message), true, message);

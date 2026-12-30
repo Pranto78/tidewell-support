@@ -1,17 +1,21 @@
 import { randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { topics } from "./knowledge";
+import { applianceQuestion, menu, repairQuestion, saysNo, saysYes, simpleChecks, withKind } from "./choices";
+import { quickAnswer, visitPrice } from "./knowledge";
 import { browserHash, type Message } from "./chats";
-import { areaPattern, booking, readDraft, requestsVisit, visitDraft } from "./booking";
-import { appliances, exclusion, type Details, type Draft } from "./visit-rules";
+import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } from "./booking";
+import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
 import { bookedHere, emailPattern, lookup, orderPattern, trackPattern, verifyPrompt } from "./lookup";
 import { answerWithDocs } from "./retrieval";
 import {
+  asksAreas,
   asksInternal,
+  asksOverview,
   internalReply,
   mentionsSupported,
   notRepaired,
   otherItem,
+  overview,
   sorryItem,
   unknownItem,
 } from "./scope";
@@ -19,6 +23,8 @@ import {
 type State = {
   draft?: Draft;
   order?: string;
+  /** The appliance we just asked about, so a plain "yes" can open the form. */
+  offer?: string;
   failures?: number;
   booked?: boolean;
   waitingContact?: boolean;
@@ -31,6 +37,8 @@ type Result = State & {
   reply: string;
   reason?: string;
   source?: string;
+  /** The model could not be reached. */
+  unavailable?: boolean;
   tokens?: { input: number; output: number };
 };
 export type Input = { message: string; details?: Details; confirmation?: string };
@@ -124,46 +132,19 @@ export function smallTalk(text: string) {
   if (greeting.test(text.trim()) && (!rest || /^(?:there|tidewell|hellow?|hi)$/.test(rest)))
     return "Hi! Welcome to Tidewell Appliance Repair. How can I help you today?";
   if (/^(?:help|can you help(?: me)?|i need help|what can you do|who are you)$/.test(rest))
-    return "I’m Tidewell’s AI assistant. I can help with repair prices, troubleshooting, bookings or an existing order. What would you like to do?";
-}
-
-// A short appliance selection answers our question. Ask for the missing detail next.
-export function appliancePrompt(text: string) {
-  const name = text
-    .toLowerCase()
-    .trim()
-    .replace(/^(?:it['’]s |it is |i mean |i have )?(?:my |the |an? )?/, "")
-    .replace(/[.!?,\s]+$/, "")
-    .replace(/^fridge$/, "refrigerator")
-    .replace(/^washer$/, "washing machine")
-    .replace(/^built in microwave$/, "built-in microwave");
-  if (name === "freeze") return "Do you mean a freezer or a refrigerator?";
-  if (name === "microwave") return "Is your microwave built in or does it sit on the countertop?";
-  if (["dryer", "oven", "cooktop"].includes(name)) return `Is your ${name} electric or gas?`;
-  if (name === "refrigerator")
-    return "I can help with that. What’s happening with your refrigerator? Is it too warm, freezing food, or something else?";
-  if (appliances.includes(name)) return `I can help with that. What’s happening with your ${name}?`;
-}
-
-export function quickAnswer(text: string) {
-  const normalize = (s: string) =>
-    s
-      .toLowerCase()
-      .trim()
-      .replace(/[?!.]+$/, "");
-  const topic = topics.find((t) => normalize(t.question) === normalize(text));
-  return topic && { reply: topic.answer, source: topic.source };
+    return "I’m Tidewell’s AI assistant. What would you like to do?" + menu;
 }
 
 export function completeEstimate(answer: string) {
   const range = /\$\s*\d+\s*(?:–|—|-|‑|to|and)\s*\$?\s*\d+/i.test(answer);
   if (!range || !/repair|parts|labour|drain|cool|heat|washer|dryer|fridge|oven|microwave/i.test(answer))
     return answer;
-  if (!/\$\s*79\b/.test(answer)) answer += " A diagnostic visit costs $79.";
+  const gap = answer.includes("\n• ") ? "\n" : " ";
+  if (!/\$\s*79\b/.test(answer)) answer += gap + "A diagnostic visit costs $79.";
   if (!/waiv|won.t (?:pay|charge)|no diagnostic fee/i.test(answer))
-    answer += " We waive the diagnostic fee if you approve the repair during the visit.";
+    answer += gap + "We waive the diagnostic fee if you approve the repair during the visit.";
   if (!/confirm[^.]*on.site|on.site[^.]*confirm/i.test(answer))
-    answer += " The technician confirms the final price on site before starting work.";
+    answer += gap + "The technician confirms the final price on site before starting work.";
   return answer;
 }
 
@@ -175,7 +156,10 @@ async function decide(
   history: Message[],
 ): Promise<Result> {
   const { details } = input;
-  const message = input.message.replace(greeting, "").replace(/^[\s,.!?]+/, "") || input.message;
+  const message = withKind(
+    input.message.replace(greeting, "").replace(/^[\s,.!?]+/, "") || input.message,
+    state.offer,
+  );
   const urgent = immediate(details ? details.fault + " " + details.appliance : message);
   if (urgent) {
     if (details && urgent.source === safety && /^Turn off the water/.test(urgent.reply)) {
@@ -187,7 +171,7 @@ async function decide(
   if (details) return booking(client, chat, details);
   const social = smallTalk(input.message);
   if (social && !input.confirmation) {
-    const reminder = state.draft?.confirm ? " Your visit still needs confirmation." : "";
+    const reminder = state.draft?.confirm ? "\nYour visit still needs confirmation." : "";
     return { ...state, reply: social + reminder };
   }
   if (
@@ -212,6 +196,14 @@ async function decide(
       draft: state.draft,
       reply: "Please check the visit details and choose Confirm booking to reserve it.",
     };
+  const recent = history.filter((turn) => turn.role === "user").map((turn) => turn.body);
+  const startVisit = (request = message) => {
+    return booking(client, chat, visitDraft(request, recent, state.draft));
+  };
+  if (state.offer && appliances.includes(state.offer) && saysYes(message))
+    return startVisit("Book a " + state.offer + " repair");
+  if ((state.offer && saysNo(message)) || /^no, something else$/i.test(message))
+    return { reply: "No problem. What can I help you with?" + menu, draft: state.draft };
   if (
     /^(?:cancel|stop|never mind|nevermind)[.! ]*$/i.test(message) ||
     ((state.draft || state.order) && /^no[.! ]*$/i.test(message))
@@ -227,14 +219,28 @@ async function decide(
     trackPattern.test(message)
   )
     return lookup(client, message, state.order, state.failures);
-  const prompt = appliancePrompt(message);
-  if (prompt) {
-    if (state.draft) {
-      const draft = readDraft(message, { ...state.draft, appliance: undefined });
-      if (draft.appliance) return booking(client, chat, draft);
-      return { reply: prompt, draft };
-    }
-    return { reply: prompt };
+  const question = applianceQuestion(message);
+  if (question && state.draft) {
+    const { offer = "" } = question;
+    if (appliances.includes(offer)) return booking(client, chat, readDraft(offer, state.draft));
+    return { ...question, draft: readDraft("", { ...state.draft, appliance: undefined }) };
+  }
+  if (question) return question;
+  if (asksOverview(message)) return { ...overview(), draft: state.draft };
+  const place = message.match(areaPattern)?.[0];
+  if (place ? /\b(?:cover|serve|visit|come to|go to|work in|service)\b/i.test(message) : asksAreas(message)) {
+    const covered = await coverage(client);
+    const area = place && matchArea(place, covered);
+    if (!place)
+      return {
+        reply: "We visit these areas." + covered.areas.map((a) => "\n📍 " + a.name).join(""),
+        source: "company/service-areas.md",
+      };
+    if (area && !state.draft && !requestsVisit(message) && !/pric|cost|fee|much|travel/i.test(message))
+      return {
+        reply: `Yes, we visit ${area.name}.\nTravel fee · ${area.zone === "B" ? "$25" : "None"}`,
+        source: "company/service-areas.md",
+      };
   }
   const quick = quickAnswer(message);
   if (quick) return quick;
@@ -245,7 +251,7 @@ async function decide(
     return {
       reply:
         "We waive the $79 diagnostic fee when you approve the repair during that visit. Any applicable travel fee still applies.",
-      source: topics[0].source,
+      source: visitPrice().source,
     };
   if (/\bspring15\b/i.test(message))
     return {
@@ -277,10 +283,9 @@ async function decide(
       reason: "Unsafe repair request",
     };
   const item = otherItem(message);
-  if (item) return notRepaired(client, sorryItem(item));
+  if (item) return notRepaired(sorryItem(item));
   const decline = exclusion(message);
-  if (decline && /gas appliances|equipment/.test(decline))
-    return notRepaired(client, "I’m sorry. " + decline);
+  if (decline && /gas appliances|equipment/.test(decline)) return notRepaired("I’m sorry. " + decline);
   if (decline)
     return {
       reply: "I’m sorry. " + decline,
@@ -293,26 +298,15 @@ async function decide(
     /visit|diagnostic|call.out|come out/i.test(message) &&
     !/same.day|warranty|cancel|late|holiday|care|repair|refund|parts|discount/i.test(message)
   ) {
-    const zoneB = /pinecrest|old harbor|fenwick|zone b/i.test(message);
+    const zoneB = /pinecrest|old harbou?r|fenwick|zone b/i.test(message);
     const zoneA = /harlow bay central|eastgate|marlow heights|zone a/i.test(message);
-    return {
-      reply: zoneB
-        ? "A diagnostic visit is $79 plus $25 Zone B travel. The diagnostic fee is waived if you approve the repair during the visit."
-        : zoneA
-          ? "A diagnostic visit is $79 with no travel fee in Zone A. We waive the $79 if you approve the repair during the visit."
-          : topics[0].answer,
-      source: topics[0].source,
-    };
+    return visitPrice(zoneB ? "$25" : zoneA ? "None" : undefined);
   }
   if (/\binstall(?:ation|ations)?\b/i.test(message) && !/part|warranty/i.test(message))
     return {
       reply: "I can’t confirm installation services from our documents.",
       reason: "Unanswered question",
     };
-  const startVisit = () => {
-    const recent = history.filter((turn) => turn.role === "user").map((turn) => turn.body);
-    return booking(client, chat, visitDraft(message, recent, state.draft));
-  };
   const unsure = !state.draft && unknownItem(message);
   if (
     (requestsVisit(message) && !unsure) ||
@@ -323,21 +317,16 @@ async function decide(
         (areaPattern.test(message) && !/\?|\b(?:cover|travel|price|cost|fee)/i.test(message))))
   )
     return startVisit();
+  const checks = simpleChecks(message, recent);
+  if (checks) return { ...checks, source: "operations/troubleshooting-tips.md" };
 
   try {
     const response = await answerWithDocs(client, message, history);
     const { action, answer, source, tokens } = response;
     if (action === "booking") return { ...(await startVisit()), tokens };
     if (action === "unsupported" && mentionsSupported(message))
-      return /\bstoves?\b/i.test(message) && !/electric/i.test(message)
-        ? {
-            reply: "I can help with that if it’s electric. Is your stove electric or gas?",
-            draft: state.draft,
-            tokens,
-          }
-        : { ...(await startVisit()), tokens };
-    if (action === "unsupported")
-      return { ...(await notRepaired(client, sorryItem())), draft: state.draft, tokens };
+      return { draft: state.draft, ...(repairQuestion(message) ?? (await startVisit())), tokens };
+    if (action === "unsupported") return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
     if (action === "private") return { ...internalReply, tokens };
     if (action === "order") return { reply: verifyPrompt, order: "waiting", tokens };
     if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
@@ -346,7 +335,20 @@ async function decide(
   } catch {
     // The visit form lists only appliances we repair, so it is safe without the model.
     if (unsure && requestsVisit(message)) return startVisit();
-    return { reply: "I couldn’t check our documents just now.", reason: "Assistant unavailable" };
+    // Don't send every question to the office when the model is down. Offer what works without it.
+    const about = repairQuestion(message);
+    if (about)
+      return {
+        ...about,
+        reply: "I can’t check that right now, but I can book a visit. " + about.reply,
+        draft: state.draft,
+        unavailable: true,
+      };
+    return {
+      reply: "Sorry, I can’t answer that one right now. Here’s what I can do." + menu,
+      draft: state.draft,
+      unavailable: true,
+    };
   }
 }
 
@@ -394,7 +396,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       chat.state.staff && !visitStep
         ? withOffice(input.message, chat.state)
         : await decide(client, chat.id, input, chat.state, history);
-    const { reason, source, tokens, ...rest } = result;
+    const { reason, source, tokens, unavailable, ...rest } = result;
     const { order, failures } = rest;
     const booked = !!(rest.booked || chat.state.booked);
     const staff = !!(rest.staff ?? chat.state.staff);
@@ -428,12 +430,12 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         [chat.id, reason, summary, contact],
       );
       reply +=
-        " I’ve passed this to " +
+        "\nI’ve passed this to " +
         (reason.startsWith("Refund") ? "the office for manager review" : "the office") +
-        ". Expect a reply here within one business day. For urgent help call " +
+        ". Expect a reply here within one business day.\nFor urgent help call " +
         office +
         "." +
-        (contact ? "" : " Please share your name and phone or email for a reply.");
+        (contact ? "" : "\nPlease share your name and phone or email for a reply.");
     } else if (chat.state.waitingContact && contact && !input.details) {
       await client.query("UPDATE handoffs SET contact=$1,updated_at=now() WHERE chat=$2", [
         input.message.slice(0, 250),
@@ -452,6 +454,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       JSON.stringify({
         draft,
         order,
+        offer: rest.offer,
         failures: failures ?? chat.state.failures,
         booked,
         staff,
@@ -461,7 +464,18 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       chat.id,
     ]);
     await client.query("COMMIT");
-    return { chat: chat.id as string, token, reply, source, draft, booked, staff, tokens, reason };
+    return {
+      chat: chat.id as string,
+      token,
+      reply,
+      source,
+      draft,
+      booked,
+      staff,
+      tokens,
+      reason,
+      unavailable,
+    };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

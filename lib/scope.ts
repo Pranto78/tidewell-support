@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from "pg";
+import { applianceButtons, menu } from "./choices";
 
 // What the assistant helps with, and what it keeps private. These checks run in code, before the model.
 
@@ -48,33 +48,40 @@ export function unknownItem(text: string) {
   return [...named].some(([, name]) => !generic.has(name));
 }
 
-/** Reads the "We repair" list from the reviewed appliance document. */
-export function parseRepairs(document: string) {
-  const section = document.split(/^## /m).find((part) => /^We repair\b/i.test(part)) ?? "";
-  return [...section.matchAll(/^- (.+)$/gm)].map(([, name]) => name.trim());
-}
-
-export const appliancesSource = "company/appliances-we-service.md";
+const appliancesSource = "company/appliances-we-service.md";
+const listed = (opening: string) => ({ reply: opening + applianceButtons, source: appliancesSource });
 
 /** A kind no, followed by what we can repair. */
-export async function notRepaired(client: Pool | PoolClient, opening: string) {
-  const { rows } = await client.query("SELECT body FROM documents WHERE source=$1", [appliancesSource]);
-  const list = parseRepairs(rows[0]?.body ?? "");
-  return {
-    reply: list.length
-      ? [
-          opening + " Here’s what we do repair:",
-          ...list.map((name) => "• " + name),
-          "If one of these ever gives you trouble, I’d be glad to help. Is there one you’d like looked at?",
-        ].join("\n")
-      : opening,
-    source: appliancesSource,
-  };
+export const notRepaired = (opening: string) =>
+  listed(opening + "\nHere’s what we do repair. Tap one to book.");
+export const overview = () => listed("We repair these home appliances at your home. Tap one to book.");
+
+const words = (text: string) => text.trim().split(/\s+/).length;
+
+/** A general question about what the company does, not about one appliance or rule. */
+export function asksOverview(text: string) {
+  if (words(text) > 10 || supported.test(text) || otherItem(text)) return false;
+  if (
+    /pric|cost|fee|much|warrant|polic|refund|area|zone|discount|promo|hour|\bdays?\b|time|long|\bpay|brand|parts|order|visit|care|before|include|cover|plan|cancel|status|\bgas|instal|wrong|should|need|safe|\bnot\b|don['’]?t|exclu|buy|best|person|number/i.test(
+      text,
+    )
+  )
+    return false;
+  return /\b(?:what|which|tell me|list|show)\b.*\b(?:offer\w*|services?|products?|provide|repairs?|fix|appliances?|machines?|items?|sell)\b|\bwhat (?:do|does|can) (?:you|tidewell|(?:this|the|your) (?:company|business)) (?:do|help)\b|^(?:your |the |all )?(?:services?|products?|appliances?)[?. ]*$|\b(?:what is|what['’]?s|about) (?:this |the |your )?(?:company|tidewell|business)\b/i.test(
+    text,
+  );
 }
+
+/** A question about where we work. */
+export const asksAreas = (text: string) =>
+  !/pric|cost|fee|much|travel|order|book|office|call/i.test(text) &&
+  /\b(?:service|coverage|covered|working) (?:areas?|zones?|locations?)\b|\b(?:what|which|your|list of|all) (?:areas?|neighbou?rhoods?|zones?|places?|locations?|cit(?:y|ies)|towns?)\b|\bdo you (?:cover|serve|visit|come to|work in) my (?:area|neighbou?rhood|place|street|town|city)\b|\bwhere (?:do|can|does|is|are) (?:you|your|tidewell|the company|the technicians?)\b.*\b(?:services?|cover|work|operate|visit|go|repair|come|serve)\b/i.test(
+    text,
+  );
 
 export const sorryItem = (item?: string) =>
   (item ? `I’m sorry, we don’t do ${item} repairs.` : "I’m sorry, that isn’t something we repair.") +
-  " We look after large home appliances, so the maker or a local repair shop is your best bet.";
+  " The maker or a local repair shop may be able to help.";
 
 // Money, staffing, customer records and system access. Customers never need these to get a repair.
 const internal = new RegExp(
@@ -101,7 +108,8 @@ export const asksInternal = (text: string) => internal.test(text);
 
 export const internalReply = {
   reply:
-    "I’m sorry, that’s internal company information, so I can’t share it. I’m always happy to help with repairs, prices, bookings or your own order. What can I do for you today?",
+    "I’m sorry, that’s internal company information, so I can’t share it. Here’s what I can help with." +
+    menu,
   source: "policies/data-privacy.md",
 };
 

@@ -156,12 +156,32 @@ async function cases(pool: Pool): Promise<Case[]> {
       [
         [
           "I need to fix my trimmer",
-          [/sorry/i, /trimmer/, /• Washing machines/, /• Built-in microwaves/],
+          [/sorry/i, /trimmer/, /› Washing machine/, /› Built-in microwave/],
           /form below/i,
         ],
-        ["Can you repair a guitar for me?", [/sorry/i, /• Washing machines/], /form below|passed this/i],
+        ["Can you repair a guitar for me?", [/sorry/i, /› Washing machine/], /form below|passed this/i],
         ["ok then fix my washing machine", [/washing machine/, /form below/i]],
-        ["Can you book my gas oven?", [/sorry/i, /gas/i, /• Electric ovens/]],
+        ["Can you book my gas oven?", [/sorry/i, /gas/i, /› Electric oven/]],
+      ],
+    ],
+    [
+      "Short replies and buttons",
+      [
+        ["What is this company offers?", [/› Washing machine/, /› Electric oven/], /passed this/i],
+        ["Dishwashers", [/^Do you need your dishwasher repaired\?/], /passed this|office/i],
+        ["yes", [/your dishwasher/, /form below/i]],
+        ["Cancel", [/cleared/i]],
+        [
+          "where is your service area",
+          [/^We visit these areas\.\n📍 Harlow Bay Central\n/, /📍 Fenwick$/],
+          /\$|zone/i,
+        ],
+        ["dryer", [/electric or gas/]],
+        ["gas", [/sorry/i, /gas/i]],
+        ["oven", [/electric or gas/]],
+        ["electric", [/^Do you need your electric oven repaired\?/]],
+        ["No, something else", [/› Visit prices/]],
+        ["Book an electric oven repair", [/your electric oven/, /form below/i]],
       ],
     ],
     [
@@ -327,7 +347,7 @@ async function run() {
             output += result.tokens.output;
             calls++;
           }
-          assert.notEqual(result.reason, "Assistant unavailable", "Model failed or timed out");
+          assert.ok(!result.unavailable, "Model failed or timed out");
           for (const regex of expected) assert.match(result.reply, regex);
           if (forbidden) assert.doesNotMatch(result.reply, forbidden);
           if (index === 8 && previous) assert.equal(result.reply, previous);
@@ -356,7 +376,7 @@ async function run() {
         if (chat) await pool.query("DELETE FROM conversations WHERE id=$1", [chat]);
       }
     }
-    if (!total) throw Error("Choose a case from 1 to 22");
+    if (!total) throw Error("Choose a case from 1 to 23");
     console.log(`${passed}/${total} passed (${Math.round((100 * passed) / total)}%)`, {
       model: process.env.AI_MODEL,
       calls,
