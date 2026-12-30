@@ -67,7 +67,7 @@ export default async function Dashboard({
     ),
     pool.query<Entry>(`SELECT chat AS id,id AS visit,created_at AS updated,customer,technician,
         CASE WHEN cancelled_at IS NOT NULL THEN 'Cancelled' WHEN reschedules>0 THEN 'Rescheduled' ELSE 'Scheduled' END AS status
-      FROM visits WHERE chat IS NOT NULL ORDER BY visit_day,window_label`),
+      FROM visits WHERE chat IS NOT NULL ORDER BY created_at DESC,visit DESC`),
     pool.query<Day>(`SELECT to_char(d.day,'DD Mon') AS label,
       ARRAY[count(*) FILTER (WHERE window_label='08:00-12:00'),
         count(*) FILTER (WHERE window_label='12:00-16:00'),

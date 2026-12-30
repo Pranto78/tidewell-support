@@ -295,7 +295,11 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
             type="button"
             className={css.icon}
             aria-label="Reverse sort order"
-            title="Reverse sort order"
+            title={
+              booking
+                ? reverse ? "Show newest bookings first" : "Show oldest bookings first"
+                : "Reverse sort order"
+            }
             aria-pressed={reverse}
             onClick={() => {
               setReverse(!reverse);
@@ -575,7 +579,11 @@ export default function Workspace(props: DashboardProps) {
               <Charts schedule={props.schedule} statuses={props.statuses} activity={props.activity} />
             </>
           )}
-          {props.config ? <AIConfig config={props.config} /> : <Records list={list} active={active} />}
+          {props.config ? (
+            <AIConfig config={props.config} />
+          ) : (
+            <Records key={active} list={list} active={active} />
+          )}
         </div>
       </div>
       {selected && (
