@@ -8,6 +8,29 @@ Ask **“How much is a visit in Pinecrest?”** then **“And Eastgate?”** The
 
 The demo treats **1 December 2026** as today and saves transcripts. Use fictional details. Staff credentials are shared privately.
 
+## How the AI handles a message
+
+The [chat API](app/api/chat/route.ts) passes each message to the [agent](lib/agent.ts). The agent checks whether it can handle the request directly before calling the language model.
+
+```mermaid
+flowchart TD
+    customer["Customer message"] --> api["app/api/chat/route.ts<br/>Receive and validate the request"]
+    api --> agent{"lib/agent.ts · Orchestration<br/>Can the backend handle this directly?"}
+    agent -->|Yes| rules["Use a prepared reply or run a workflow<br/>such as order tracking or booking"]
+    agent -->|No| rag["lib/retrieval.ts · Lexical RAG<br/>Rank documents by keyword matches<br/>and select up to three"]
+    rag --> prompt["lib/prompt.ts · Prompt engineering<br/>Combine the documents with business rules"]
+    prompt --> model["Groq LLM<br/>Generate a reply and choose an action"]
+    model --> output["lib/retrieval.ts · Structured output<br/>Validate the JSON response with Zod"]
+    output --> checks["lib/scope.ts · lib/retrieval.ts · lib/agent.ts<br/>Apply guardrails and check the source"]
+    checks --> action["Answer, ask a follow-up question,<br/>start a workflow or hand off to staff"]
+    rules --> reply["Customer receives a reply"]
+    action --> reply
+```
+
+The [seed script](scripts/import-data.ts) cleans 19 approved Markdown files and stores them in PostgreSQL. For retrieval, [`retrieve()`](lib/retrieval.ts) matches terms like “fridge” and “refrigerator” and uses recent conversation context to rank documents. With this small collection, the search runs in TypeScript without embeddings or pgvector.
+
+Guardrails also run before the model call. The backend filters chat history and masks email addresses and phone numbers before sending the prompt to Groq.
+
 ## Run locally
 
 You'll need Node.js 24, npm, a Groq API key and two PostgreSQL databases.
