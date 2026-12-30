@@ -1,0 +1,121 @@
+.panel {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: clamp(16px, 3vw, 30px);
+  width: min(720px, 100%);
+  min-width: 0;
+  font-size: 0.93rem;
+}
+.heading,
+.models label,
+.key label,
+.note,
+.actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.heading > span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  color: var(--teal);
+  background: var(--mint);
+  border-radius: 13px;
+}
+.panel h2 {
+  font-size: 1.18rem;
+}
+.panel p,
+.panel small {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.panel fieldset {
+  margin: 26px 0 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.panel legend,
+.key label {
+  font-weight: 650;
+  padding: 0;
+}
+.models {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  margin: 10px 0;
+}
+.models label {
+  cursor: pointer;
+  border: 1px solid #ccdcd6;
+  border-radius: 12px;
+  padding: 15px;
+  transition:
+    background 0.18s,
+    border-color 0.18s;
+}
+.models label:has(input:checked) {
+  background: #f2fcf7;
+  border-color: var(--teal);
+}
+.models label:hover {
+  border-color: var(--teal);
+}
+.models input {
+  margin: 0;
+  accent-color: var(--teal);
+  width: 17px;
+  height: 17px;
+}
+.models small {
+  display: block;
+}
+.key {
+  margin: 24px 0 18px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.key input {
+  width: 100%;
+  border: 1px solid #ccdcd6;
+  border-radius: 10px;
+  padding: 12px;
+  margin: 10px 0 6px;
+}
+.note {
+  align-items: flex-start;
+  padding: 15px;
+  background: #f3f8f6;
+  color: var(--pine);
+  border-radius: 12px;
+}
+.actions {
+  margin-top: 24px;
+  flex-wrap: wrap;
+  color: var(--teal);
+  font-size: 0.88rem;
+}
+.actions button {
+  font-weight: 600;
+  padding: 11px 16px;
+  border-radius: 10px;
+}
+.actions button:first-child {
+  background: var(--teal);
+  color: white;
+}
+.actions button:first-child:hover {
+  background: var(--pine);
+}
+.actions button:nth-child(2),
+.panel [role="alert"] {
+  color: #a1332a;
+}
+.panel [role="alert"] {
+  margin-top: 12px;
+}

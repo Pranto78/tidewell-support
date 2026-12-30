@@ -67,7 +67,7 @@ function Reply({ message, onPick }: { message: Message; onPick?: (label: string)
         {message.body.startsWith("Check this visit — ") ? "Check my visit details" : message.body}
       </div>
     );
-  const source = message.source?.split("/").pop()?.replace(".md", "").replaceAll("-", " ");
+  const source = message.source?.endsWith(".md") ? undefined : message.source;
   return (
     <article className={styles.bot}>
       {message.role === "staff" ? (
@@ -136,7 +136,7 @@ async function load(id?: string | null, signal?: AbortSignal) {
 export default function QuickHelp() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState<Draft>();
-  const [booked, setBooked] = useState(false);
+
   const [staff, setStaff] = useState(false);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [current, setCurrent] = useState<string>();
@@ -170,7 +170,6 @@ export default function QuickHelp() {
     setCurrent(chat?.id);
     setMessages(chat?.messages ?? []);
     setDraft(chat?.draft);
-    setBooked(!!chat?.booked);
     setStaff(!!chat?.staff);
     setEditing(false);
     setRetry(undefined);
@@ -271,7 +270,6 @@ export default function QuickHelp() {
         .then((latest) => setChats(latest.chats))
         .catch(() => {});
       setDraft(data.draft);
-      setBooked(!!data.booked);
       if (data.draft && innerWidth <= 720) input.current?.blur();
       setEditing(false);
       setText("");
@@ -487,7 +485,7 @@ export default function QuickHelp() {
               }}
             />
             <div className={styles.actions}>
-              {!welcome && !draft && !booked && !staff && (
+              {!welcome && !draft && !staff && (
                 <button
                   className={styles.book}
                   type="button"

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { hiddenOrder, privateInput } from "./lookup";
 import type { Draft } from "./visit-rules";
 
 export type Message = { role: "assistant" | "user" | "staff"; body: string; source?: string };
@@ -27,7 +28,10 @@ export async function listChats(pool: Pool, token: string) {
     WHERE c.guest_hash=$1 ORDER BY c.updated_at DESC LIMIT 50`,
     [browserHash(token)],
   );
-  return rows;
+  return rows.map((row) => ({
+    ...row,
+    title: row.title.startsWith("Check this visit") ? "Repair visit" : privateInput(row.title),
+  }));
 }
 
 /** Opens one of this browser's chats and marks its staff replies as read. */
@@ -48,7 +52,17 @@ export async function openChat(pool: Pool, token: string, id: string): Promise<O
   ]);
   return {
     id,
-    messages: rows.map(({ role, body, source }) => ({ role, body, source })),
+    messages: rows.map(({ role, body, source }) => {
+      if (role === "user")
+        body = body.startsWith("Check this visit") ? "Check my visit details" : privateInput(body);
+      if (role === "assistant") {
+        if (source === "Verified order" || /Order ID · TW-|Which order would you like to check/i.test(body))
+          body = hiddenOrder;
+        if (/Please confirm this visit/i.test(body) && !chat.state.draft?.confirm)
+          body = "Visit details reviewed.";
+      }
+      return { role, body, source };
+    }),
     draft: chat.state.draft,
     booked: !!chat.state.booked,
     staff: !!chat.state.staff,

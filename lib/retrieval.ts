@@ -1,4 +1,5 @@
 import Groq from "groq-sdk";
+import { readConfig, withFallback } from "./ai-config";
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { systemPrompt } from "./prompt";
@@ -70,7 +71,17 @@ export function retrieve(docs: Document[], text: string, prior: string, lastSour
 }
 
 const output = z.object({
-  action: z.enum(["answer", "clarify", "handoff", "booking", "order", "unsupported", "private"]),
+  action: z.enum([
+    "answer",
+    "clarify",
+    "handoff",
+    "booking",
+    "order",
+    "unsupported",
+    "private",
+    "social",
+    "off_topic",
+  ]),
   source: z.enum(["0", "1", "2", "3"]),
   answer: z.string(),
 });
@@ -78,9 +89,11 @@ const schema = z.toJSONSchema(output);
 
 export async function answerWithDocs(client: PoolClient, message: string, history: Turn[]) {
   // Keep contact details, verification turns and complete booking forms out of model history.
-  // Published answers carry a document name, so they are always safe to keep.
   const safeHistory = history.filter(
-    (t) => t.source?.endsWith(".md") || !/@|·|\bTW[\s-]?\d{4}\b|\d{4}|verify those details/i.test(t.body),
+    (t) =>
+      t.role !== "staff" &&
+      t.source !== "Verified order" &&
+      !/@|·|\bTW[\s-]?\d{4}\b|\d{4}|verify those details|Order details submitted/i.test(t.body),
   );
   const prior = safeHistory
     .filter((t) => t.role === "user")
@@ -100,12 +113,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       .replace(/\n/g, " ")
       .replace(/\S+@\S+/g, "[email]")
       .replace(/(?:\+?\d[\s().-]*){4,}/g, "[number]");
-  // A demo-wide ceiling, separate from the per-visitor HTTP limit.
-  const {
-    rows: [budget],
-  } = await client.query("SELECT nextval('model_call_count') AS calls");
-  if (Number(budget.calls) > 300) throw Error("Demo model budget reached");
-  const groq = new Groq({ maxRetries: 0, timeout: 14500 });
+  const config = await readConfig(client);
   const request = {
     temperature: 0,
     reasoning_effort: "low" as const,
@@ -126,17 +134,14 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       { role: "user" as const, content: redacted(message) },
     ],
   };
-  const response = await groq.chat.completions
-    .create({ ...request, model: process.env.AI_MODEL || "openai/gpt-oss-120b" })
-    .catch((error) => {
-      // Each model has its own limit. The smaller one keeps answers coming when the main one is busy or sends a broken reply.
-      if (
-        error instanceof Groq.APIError &&
-        (error.status === 429 || error.status === 400 || (error.status ?? 0) >= 500)
-      )
-        return groq.chat.completions.create({ ...request, model: "openai/gpt-oss-20b" });
-      throw error;
-    });
+  const response = await withFallback(config, async (model, apiKey) => {
+    const {
+      rows: [budget],
+    } = await client.query("SELECT nextval('model_call_count') AS calls");
+    if (Number(budget.calls) > 300) throw Error("Demo model budget reached");
+    const groq = new Groq({ apiKey, maxRetries: 0, timeout: 12000 });
+    return groq.chat.completions.create({ ...request, model });
+  });
   const tokens = {
     input: response.usage?.prompt_tokens ?? 0,
     output: response.usage?.completion_tokens ?? 0,
@@ -163,6 +168,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
   if (
     action === "answer" &&
     (!answer.trim() ||
+      /\b(?:documents?|knowledge base|source files?|TW[ -]?\d{4})\b/i.test(answer) ||
       !source ||
       /\$59\b|100\s*%|30.day warranty|(?:booked|scheduled|refunded|approved) (?:you|your)|your (order|visit|booking) (?:is|has)|(?:https?:\/\/)|010-(?!0100)\d{4}/i.test(
         answer,

@@ -1,3 +1,4 @@
+import { publicConfig, readConfig, type PublicConfig } from "@/lib/ai-config";
 import { db } from "@/lib/db";
 import type { Details } from "@/lib/visit-rules";
 import Workspace from "./workspace";
@@ -20,7 +21,8 @@ export type Day = { label: string; values: number[] };
 export type DashboardProps = {
   email: string;
   error?: boolean;
-  active: "Dashboard" | "Conversations" | "Handoffs" | "Bookings";
+  active: "Dashboard" | "Conversations" | "Handoffs" | "Bookings" | "AI Config";
+  config?: PublicConfig;
   sections: { Conversations: Entry[]; Handoffs: Entry[]; Bookings: Entry[] };
   selected?: Entry;
   transcript: Transcript[];
@@ -42,7 +44,10 @@ export default async function Dashboard({
   selected?: string;
   error?: boolean;
 }) {
-  const active = tab === "Conversations" || tab === "Handoffs" || tab === "Bookings" ? tab : "Dashboard";
+  const active =
+    tab === "Conversations" || tab === "Handoffs" || tab === "Bookings" || tab === "AI Config"
+      ? tab
+      : "Dashboard";
   const pool = db();
   const [chats, handoffs, bookings, visits, traffic, orders] = await Promise.all([
     pool.query<Entry>(`SELECT c.id,c.updated_at AS updated,m.preview,m.messages,
@@ -81,9 +86,12 @@ export default async function Dashboard({
     ),
   ]);
   const sections = { Conversations: chats.rows, Handoffs: handoffs.rows, Bookings: bookings.rows };
-  const current = selected
-    ? sections[active === "Dashboard" ? "Conversations" : active].find((e) => (e.visit || e.id) === selected)
-    : undefined;
+  const current =
+    active !== "AI Config" && selected
+      ? sections[active === "Dashboard" ? "Conversations" : active].find(
+          (e) => (e.visit || e.id) === selected,
+        )
+      : undefined;
   const transcript = current
     ? (
         await pool.query<Transcript>(
@@ -94,6 +102,7 @@ export default async function Dashboard({
     : [];
   return (
     <Workspace
+      config={active === "AI Config" ? publicConfig(await readConfig(pool)) : undefined}
       email={email}
       error={error}
       active={active}

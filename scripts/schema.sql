@@ -47,3 +47,9 @@ CREATE TABLE IF NOT EXISTS request_limits (
   bucket text PRIMARY KEY, since timestamptz NOT NULL DEFAULT now(), hits int NOT NULL DEFAULT 1
 );
 CREATE SEQUENCE IF NOT EXISTS model_call_count;
+
+CREATE TABLE IF NOT EXISTS ai_config (
+  id smallint PRIMARY KEY CHECK (id = 1),
+  model text NOT NULL CHECK (model IN ('openai/gpt-oss-120b','openai/gpt-oss-20b')),
+  encrypted_key bytea
+);

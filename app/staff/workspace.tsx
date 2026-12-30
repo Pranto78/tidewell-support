@@ -7,6 +7,7 @@ import {
   ArrowDownWideNarrow,
   ArrowRight,
   CalendarCheck2,
+  Cpu,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -28,11 +29,12 @@ import {
 import type { DashboardProps, Entry } from "./dashboard";
 import Brand, { Mark } from "../brand";
 import Charts from "./charts";
+import AIConfig from "./ai-config-form";
 import css from "./dashboard.module.css";
 
-const views = ["Dashboard", "Conversations", "Handoffs", "Bookings"] as const;
-const symbols = [LayoutDashboard, MessagesSquare, Headset, CalendarCheck2];
-const href = (tab: string) => (tab === "Dashboard" ? "/staff" : "/staff?tab=" + tab);
+const views = ["Dashboard", "Conversations", "Handoffs", "Bookings", "AI Config"] as const;
+const symbols = [LayoutDashboard, MessagesSquare, Headset, CalendarCheck2, Cpu];
+const href = (tab: string) => (tab === "Dashboard" ? "/staff" : "/staff?tab=" + encodeURIComponent(tab));
 const time = (value: Date | string) =>
   new Date(value).toLocaleString("en-GB", {
     day: "numeric",
@@ -417,7 +419,7 @@ export default function Workspace(props: DashboardProps) {
   const router = useRouter();
   const [refreshing, refresh] = useTransition();
   const home = active === "Dashboard";
-  const list = home ? sections.Conversations : sections[active];
+  const list = home || active === "AI Config" ? sections.Conversations : sections[active];
   const owed = sections.Handoffs.filter((h) => h.status === "Needs reply").length;
   const metrics = [
     {
@@ -552,7 +554,7 @@ export default function Workspace(props: DashboardProps) {
               <Charts schedule={props.schedule} statuses={props.statuses} activity={props.activity} />
             </>
           )}
-          <Records list={list} active={active} />
+          {props.config ? <AIConfig config={props.config} /> : <Records list={list} active={active} />}
         </div>
       </div>
       {selected && (

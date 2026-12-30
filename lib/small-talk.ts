@@ -6,7 +6,7 @@ const only = (text: string, words: string) => {
   return text.split(" ").every((word) => allowed.has(word));
 };
 const polite =
-  "a an the so very much lot lots many for your you u this that it all of and i im am really ok okay great good nice perfect awesome wonderful amazing cool excellent brilliant got again now to too dear sir madam maam mate bro friend team tidewell everyone guys there please";
+  "a an the so very much lot lots many for your you u this that it all of and i im am really ok okay great good nice perfect awesome wonderful amazing cool excellent brilliant got again now then alright well anyway anyways understood sure sounds fine to too dear sir madam maam mate bro friend team tidewell everyone guys there please";
 const thanks =
   "thank thanks thankyou thankx thanx thnx thx tnx tysm ty cheers appreciate appreciated grateful help helping helped helpful support service time answer answers info information quick fast reply assistance kind";
 const greetings =

@@ -33,35 +33,18 @@ function orderCard({ id, appliance, status, day, window_label }: Order) {
   );
 }
 
-/** Visits booked from this browser. Its private cookie already proves who is asking. */
-export async function ownOrders(client: PoolClient, chat: string, message: string) {
-  const id = message.match(orderPattern)?.[1];
-  if (!id && /\b(?:another|different|other)\b|\d{4}|@/i.test(message)) return;
-  const { rows } = await client.query<Order>(
-    `SELECT v.customer->>'reference' AS id, v.customer->>'appliance' AS appliance, 'scheduled' AS status,
-      v.visit_day::text AS day, v.window_label
-     FROM visits v JOIN conversations c ON c.id=v.chat
-     WHERE c.guest_hash=(SELECT guest_hash FROM conversations WHERE id=$1)
-       AND ($2::text IS NULL OR v.customer->>'reference'=$2)
-     ORDER BY v.visit_day, v.window_label LIMIT 8`,
-    [chat, id ? "TW-" + id : null],
-  );
-  if (!rows.length) return;
-  const named = rows.filter((row) => row.id);
-  if (rows.length === 1 || !named.length) return { reply: orderCard(rows[0]), source: "Verified order" };
-  return {
-    reply:
-      "Which order would you like to check?" +
-      buttons([...named.map((row) => row.id + " · " + capital(row.appliance!)), "Track another order"]),
-  };
+// Only the immediate verified response can show a tracking card. History is browser-scoped, never proof.
+export const hiddenOrder =
+  "Order details hidden. Enter the order ID and last four phone digits to check again.";
+export function privateInput(body: string) {
+  return orderPattern.test(body) || /^\s*\d{4}\s*$/.test(body) ? "Order details submitted" : body;
 }
 
-// The same words for every ID, so nobody learns whether an order exists.
 const askForProof =
-  "Thanks. Now send the last four digits of the phone number on the order.\nNo phone on it? Send the order email instead." +
-  buttons(["I can’t find my order ID", "Ask the office"]);
+  "What are the last four digits of the phone number on that order? If there’s no phone number, ask the office for help." +
+  buttons(["Ask the office"]);
 const askForOrder =
-  "Let’s find your order. Send me these two together.\nOrder ID · TW- and four digits\nPhone · Last four digits of the number on the order\nFor example: TW-1234 5678" +
+  "To protect your privacy, I need your order ID (TW- followed by four digits) and the last four digits of the phone number on the order." +
   buttons(["I can’t find my order ID", "Ask the office"]);
 
 export async function lookup(client: PoolClient, message: string, pending?: string, failures = 0) {
@@ -80,22 +63,42 @@ export async function lookup(client: PoolClient, message: string, pending?: stri
       failures,
     };
   const id = match ? "TW-" + match[1] : pending;
-  const proof = message.replace(orderPattern, "");
-  const email = proof.match(emailPattern)?.[0].toLowerCase();
-  const digits = proof.replace(emailPattern, "").match(/\b\d{4}\b/)?.[0];
-  // Asking to track again starts over, so an earlier ID is not reused.
-  const again = !match && !email && !digits;
-  if (!id || id === "waiting" || again) return { reply: askForOrder, order: "waiting", failures };
-  if (!email && !digits) return { reply: askForProof, order: id, failures };
+  if (!id || id === "waiting" || (!match && !/^\d{4}$/.test(message.trim())))
+    return { reply: askForOrder, order: "waiting", failures };
+  // Never treat a second order ID, email address, or an incidental year as phone proof.
+  const proof = match ? message.slice(match.index! + match[0].length).trim() : message.trim();
+  const digits = proof.match(
+    /^(?:[,.:/-]\s*)?(\d{4})(?:$|\s+(?:when|was|please|what|where|can)\b)|(?:last (?:4|four)(?: digits)?|phone|ending in)\s*(?:are|is|:)?\s*(\d{4})\b/i,
+  );
+  if (!digits || orderPattern.test(proof) || emailPattern.test(proof))
+    return { reply: askForProof, order: id, failures };
+  const suffix = digits[1] || digits[2];
+  // Limit attempts per reference across browsers and new conversations.
+  const bucket = "verify:" + id;
+  const limit = await client.query(
+    `INSERT INTO request_limits(bucket) VALUES ($1)
+     ON CONFLICT(bucket) DO UPDATE SET
+       hits=CASE WHEN request_limits.since<=now()-interval '15 minutes' THEN 1 ELSE request_limits.hits+1 END,
+       since=CASE WHEN request_limits.since<=now()-interval '15 minutes' THEN now() ELSE request_limits.since END
+     WHERE request_limits.hits<6 OR request_limits.since<=now()-interval '15 minutes'`,
+    [bucket],
+  );
+  if (!limit.rowCount)
+    return {
+      reply:
+        "Please wait 15 minutes before trying again, or ask the office for help." +
+        buttons(["Ask the office"]),
+      failures,
+    };
   const {
     rows: [order],
   } = await client.query<Order>(
     `SELECT NULL AS appliance, status, visit_day::text AS day, window_label FROM orders
-     WHERE id=$1 AND ((last_four IS NOT NULL AND last_four=$2) OR (last_four IS NULL AND fallback_email=$3))
+     WHERE id=$1 AND last_four=$2
      UNION ALL
      SELECT customer->>'appliance', 'scheduled', visit_day::text, window_label FROM visits
      WHERE customer->>'reference'=$1 AND right(regexp_replace(customer->>'phone','\\D','','g'),4)=$2`,
-    [id, digits ?? null, email ?? null],
+    [id, suffix],
   );
   if (!order) {
     const last = failures >= 2;
@@ -108,5 +111,6 @@ export async function lookup(client: PoolClient, message: string, pending?: stri
       reason: last ? "Verification help" : undefined,
     };
   }
+  await client.query("DELETE FROM request_limits WHERE bucket=$1", [bucket]);
   return { reply: orderCard({ ...order, id }), source: "Verified order", failures: 0 };
 }

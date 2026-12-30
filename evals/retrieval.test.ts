@@ -41,6 +41,8 @@ test("greetings, thanks and help are conversational without a provider call", ()
     assert.match(smallTalk(text) ?? "", /^Hi! I’m here/, text);
   for (const text of [
     "Thanks!",
+    "Thank you then",
+    "Alright thanks then",
     "Thank you for your help",
     "thank you so much for the quick reply",
     "ok great, thanks a lot!",

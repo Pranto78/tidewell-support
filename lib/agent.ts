@@ -5,7 +5,7 @@ import { quickAnswer, visitPrice } from "./knowledge";
 import { browserHash, type Message } from "./chats";
 import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } from "./booking";
 import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
-import { asksTracking, emailPattern, lookup, orderPattern, ownOrders } from "./lookup";
+import { asksTracking, emailPattern, lookup, orderPattern, privateInput, hiddenOrder } from "./lookup";
 import { acknowledges, greeting, smallTalk } from "./small-talk";
 import { answerWithDocs } from "./retrieval";
 import {
@@ -192,14 +192,17 @@ async function decide(
     ((state.draft || state.order) && /^no[.! ]*$/i.test(message))
   )
     return { reply: "I’ve cleared the current request. Existing appointments haven’t changed." };
-  if (state.waitingContact && (emailPattern.test(message) || contactPattern.test(message)))
+  if (
+    state.waitingContact &&
+    !orderPattern.test(message) &&
+    (emailPattern.test(message) || contactPattern.test(message))
+  )
     return { reply: "Thank you. Your contact details have been added for the office." };
   if (acknowledges(message) && !history.at(-1)?.body.includes("?"))
     return { ...state, reply: "Great! Is there anything else I can help with?" + menu };
   const findOrder = async () => ({
     draft: state.draft,
-    ...((await ownOrders(client, chat, message)) ??
-      (await lookup(client, message, state.order, state.failures))),
+    ...(await lookup(client, message, state.order, state.failures)),
   });
   if (
     orderPattern.test(message) ||
@@ -292,7 +295,7 @@ async function decide(
   }
   if (/\binstall(?:ation|ations)?\b/i.test(message) && !/part|warranty/i.test(message))
     return {
-      reply: "I can’t confirm installation services from our documents.",
+      reply: "We specialize in repairs. The office can confirm whether installation is available.",
       reason: "Unanswered question",
     };
   const unsure = !state.draft && unknownItem(message);
@@ -311,6 +314,16 @@ async function decide(
   try {
     const response = await answerWithDocs(client, message, history);
     const { action, answer, source, tokens } = response;
+    if (action === "social")
+      return { ...state, reply: "Happy to help! Let me know if you need anything else.", tokens };
+    if (action === "off_topic" && unsure) return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
+    if (action === "off_topic")
+      return {
+        ...state,
+        reply:
+          "I can help with home appliance repairs, bookings and order tracking. What do you need?" + menu,
+        tokens,
+      };
     if (action === "booking") return { ...(await startVisit()), tokens };
     if (action === "unsupported" && mentionsSupported(message))
       return { draft: state.draft, ...(repairQuestion(message) ?? (await startVisit())), tokens };
@@ -319,7 +332,7 @@ async function decide(
     if (action === "order") return { ...(await findOrder()), tokens };
     if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
-    return { reply: "I can’t confirm that from our documents.", reason: "Unanswered question", tokens };
+    return { reply: "That’s a question for our repair team.", reason: "Unanswered question", tokens };
   } catch {
     // The visit form lists only appliances we repair, so it is safe without the model.
     if (unsure && requestsVisit(message)) return startVisit();
@@ -386,6 +399,8 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         : await decide(client, chat.id, input, chat.state, history);
     const { reason, source, tokens, unavailable, ...rest } = result;
     const { order, failures } = rest;
+    const userMessage = input.details ? "Check my visit details" : privateInput(input.message);
+
     const booked = !!(rest.booked || chat.state.booked);
     const staff = !!(rest.staff ?? chat.state.staff);
     const forStaff = !rest.reply;
@@ -396,18 +411,14 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
     let reply = greet && !greeting.test(rest.reply) ? "Hi! " + rest.reply : rest.reply;
     const contact =
       input.details?.phone ||
-      input.message.match(emailPattern)?.[0] ||
-      input.message.match(contactPattern)?.[0]?.trim();
+      userMessage.match(emailPattern)?.[0] ||
+      userMessage.match(contactPattern)?.[0]?.trim();
     if (reason) {
       const context = history
         .slice(-3)
         .map((m) => (m.role === "user" ? "Customer" : "Support") + " — " + m.body.slice(0, 100))
         .join("\n");
-      const summary = [
-        context,
-        "Customer — " + input.message.slice(0, 240),
-        "Support — " + reply.slice(0, 150),
-      ]
+      const summary = [context, "Customer — " + userMessage.slice(0, 240), "Support — " + reply.slice(0, 150)]
         .filter(Boolean)
         .join("\n");
       await client.query(
@@ -423,20 +434,26 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         ". Expect a reply here within one business day.\nFor urgent help call " +
         office +
         "." +
-        (contact ? "" : "\nPlease share your name and phone or email for a reply.");
+        (contact ? "" : "\nFor a callback, send your name and phone number.");
     } else if (chat.state.waitingContact && contact && !input.details) {
       await client.query("UPDATE handoffs SET contact=$1,updated_at=now() WHERE chat=$2", [
         input.message.slice(0, 250),
         chat.id,
       ]);
     }
-    await client.query("INSERT INTO messages(chat,role,body) VALUES($1,'user',$2)", [chat.id, input.message]);
+    await client.query("INSERT INTO messages(chat,role,body) VALUES($1,'user',$2)", [chat.id, userMessage]);
     if (forStaff) await client.query("UPDATE handoffs SET updated_at=now() WHERE chat=$1", [chat.id]);
     else
       await client.query(
         `INSERT INTO messages(chat,role,body,source,input_tokens,output_tokens)
         VALUES($1,'assistant',$2,$3,$4,$5)`,
-        [chat.id, reply, source, tokens?.input ?? 0, tokens?.output ?? 0],
+        [
+          chat.id,
+          source === "Verified order" ? hiddenOrder : reply,
+          source,
+          tokens?.input ?? 0,
+          tokens?.output ?? 0,
+        ],
       );
     await client.query("UPDATE conversations SET state=$1,updated_at=now() WHERE id=$2", [
       JSON.stringify({
@@ -454,6 +471,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
     await client.query("COMMIT");
     return {
       chat: chat.id as string,
+      userMessage,
       token,
       reply,
       source,

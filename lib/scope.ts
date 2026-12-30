@@ -7,7 +7,7 @@ const supported =
 
 // Household names that can only mean something we don't repair.
 const otherItems =
-  /\b(?:(?:hair|blow|hand)[- ]?dryer|(?:hair |beard |hedge |grass )?trimmer|(?:electric )?shaver|razor|hair clipper|hair straightener|curling iron|(?:steam|clothes) iron|vacuum(?: cleaner)?|hoover|sewing machine|(?:coffee|espresso) (?:machine|maker)|kettle|toaster(?: oven)?|blender|juicer|(?:food|stand|hand) (?:processor|mixer)|air fryer|(?:rice|slow|pressure) cooker|television|tv|laptop|printer|smart\s?phone|iphone|camera|headphone|earbud|playstation|xbox|game console|air[- ]?condition(?:er|ing)|hvac|furnace|boiler|(?:water|space) heater|heat pump|ceiling fan|(?:de)?humidifier|air purifier|garbage disposal|range hood|lawn\s?mower|pressure washer|generator|garage door)s?\b/i;
+  /\b(?:(?:hair|blow|hand)[- ]?dryer|(?:hair |beard |hedge |grass )?trimmer|(?:electric )?shaver|razor|guitar|hair clipper|hair straightener|curling iron|(?:steam|clothes) iron|vacuum(?: cleaner)?|hoover|sewing machine|(?:coffee|espresso) (?:machine|maker)|kettle|toaster(?: oven)?|blender|juicer|(?:food|stand|hand) (?:processor|mixer)|air fryer|(?:rice|slow|pressure) cooker|television|tv|laptop|printer|smart\s?phone|iphone|camera|headphone|earbud|playstation|xbox|game console|air[- ]?condition(?:er|ing)|hvac|furnace|boiler|(?:water|space) heater|heat pump|ceiling fan|(?:de)?humidifier|air purifier|garbage disposal|range hood|lawn\s?mower|pressure washer|generator|garage door)s?\b/i;
 const repairTalk =
   /\b(?:fix|repair|mend|servic|broke|damaged|not working|stop(?:s|ped)? working|won['’]?t|doesn['’]?t|isn['’]?t|problem|issue|trouble|look at|help with|book|handle|cover|how much|price|cost)/i;
 

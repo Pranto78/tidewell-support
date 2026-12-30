@@ -161,7 +161,9 @@ export function visitDraft(text: string, recent: string[], previous?: Draft) {
   let context: Draft = {};
   for (const turn of recent) {
     if (
-      /^(?:cancel|never ?mind|stop|confirm booking)\b|·|\bTW[- ]?\d{4}\b/i.test(turn) ||
+      /^(?:cancel|never ?mind|stop|confirm booking|order details submitted|check my visit details)\b|·|\bTW[- ]?\d{4}\b/i.test(
+        turn,
+      ) ||
       exclusion(turn) ||
       otherItem(turn)
     ) {

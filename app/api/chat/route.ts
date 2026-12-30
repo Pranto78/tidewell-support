@@ -85,15 +85,18 @@ export async function POST(request: NextRequest) {
         { status: 429 },
       );
     const result = await runTurn(db(), input.data, request.cookies.get(name)?.value, input.data.chat);
-    const response = NextResponse.json({
-      chat: result.chat,
-      reply: result.reply,
-      source: result.source,
-      draft: result.draft,
-      booked: result.booked,
-      staff: result.staff,
-      message: input.data.message,
-    });
+    const response = NextResponse.json(
+      {
+        chat: result.chat,
+        reply: result.reply,
+        source: result.source,
+        draft: result.draft,
+        booked: result.booked,
+        staff: result.staff,
+        message: result.userMessage,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
     response.cookies.set(name, result.token, options);
     return response;
   } catch {
