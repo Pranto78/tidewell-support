@@ -61,6 +61,8 @@ async function decide(client:PoolClient, chat:string, input:Input, state:State, 
     return lookup(client,message,state.order,state.failures);
   const quick=quickAnswer(message);
   if(quick) return quick;
+  if (/\b(approve|accept|agree to)\b.*\brepair/i.test(message) && /visit|diagnostic|\$79/i.test(history.at(-1)?.body??""))
+    return {reply:"We waive the $79 diagnostic fee when you approve the repair during that visit. Any applicable travel fee still applies.",source:topics[0].source};
   if (/\bspring15\b/i.test(message))
     return {reply:"SPRING15 expired on 31 May 2026. Discounts can’t be combined. Care members receive 15% off labour, and customers aged 65 or over receive 10% off labour. Only the larger discount applies.",source:"pricing/promotions.md"};
   if (/^(hello|hi|hey|thanks|thank you)[!. ]*$/i.test(message)) return {reply:"I can help with prices, an order, a repair visit or getting in touch with our office."};
@@ -69,6 +71,13 @@ async function decide(client:PoolClient, chat:string, input:Input, state:State, 
     return {reply:"If the same fault qualifies for warranty service, your visit is free.",reason:"Warranty eligibility"};
   const decline=exclusion(message);
   if (decline) return {reply:decline,source:/dunmore|ashby/i.test(message)?"company/service-areas.md":"company/appliances-we-service.md"};
+  if (/price|cost|how much|fee|charge/i.test(message) && /visit|diagnostic|call.out|come out/i.test(message)
+      && !/same.day|warranty|cancel|late|holiday|care|repair|refund|parts|discount/i.test(message)) {
+    const zoneB=/pinecrest|old harbor|fenwick|zone b/i.test(message);
+    const zoneA=/harlow bay central|eastgate|marlow heights|zone a/i.test(message);
+    return {reply:zoneB?"A diagnostic visit is $79 plus $25 Zone B travel. The diagnostic fee is waived if you approve the repair during the visit.":
+      zoneA?"A diagnostic visit is $79 with no travel fee in Zone A. We waive the $79 if you approve the repair during the visit.":topics[0].answer,source:topics[0].source};
+  }
   if (/install(?:ation)? (?:a |new )*dishwasher/i.test(message)) return {reply:"I can’t confirm installation services from our documents.",reason:"Unanswered question"};
   if (/\b(?:book|schedule|reserve|arrange)\b(?!.*(?:policy|rules))|need (?:a |an )?(?:visit|appointment|technician)|availability|available slots/i.test(message) ||
       (state.draft && /dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer/i.test(message)))

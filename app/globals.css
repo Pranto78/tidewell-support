@@ -26,7 +26,7 @@ main { width: min(90%, 42rem); margin: clamp(3rem, 11vh, 8rem) auto; }
 p { color: #456160; margin: 0.75rem 0 1.75rem; }
 .eyebrow { color: #127360; font-size: 0.75rem; letter-spacing: 0.13em; font-weight: 700; text-transform: uppercase; margin-bottom: 1rem; }
 h1 { font-size: clamp(2.2rem, 7vw, 4.3rem); letter-spacing: -0.06em; line-height: 1.1; margin: 0; }
-.questions { display: grid; gap: 0.7rem; }
+.support { width: min(94%, 46rem); margin:clamp(1rem,5vh,4rem) auto; }
 button {
   border-radius: 0.9rem;
   border: 1px solid #d5e3df;
@@ -38,9 +38,6 @@ button {
   background: white;
   cursor: pointer;
 }
-button span { font-size: 1.3rem; }
 button:hover { border-color: #137263; }
 button[aria-pressed="true"] { background: #134c48; color: white; }
 button:disabled { cursor: progress; }
-.reply { padding: 1.35rem; background: #ddf5ec; color: #16443f; border-radius: 0.9rem; }
-.contact { font-size: 0.93rem; margin-top: 1.6rem; }
