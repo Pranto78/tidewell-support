@@ -1,0 +1,35 @@
+.workspace { max-width: 29rem; }
+.workspace h1 { font-size: clamp(2rem, 7vw, 2.85rem); }
+.card {
+  display: grid;
+  gap: 1.2rem;
+  margin-block: 1.75rem;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  background: white;
+  border: 1px solid #d5e3df;
+  border-radius: 1.3rem;
+  box-shadow: 0 12px 34px #123c3609;
+}
+.card label { font-size: 0.94rem; font-weight: 600; }
+.card input {
+  display: block;
+  width: 100%;
+  margin-top: 0.45rem;
+  padding: 0.8rem 0.95rem;
+  border-radius: 0.65rem;
+  border: 1px solid #a9c1bc;
+  background: #fcfefd;
+  font: 400 1rem/1.5 system-ui, sans-serif;
+  color: inherit;
+}
+.workspace :focus-visible { outline: 3px solid #188671; outline-offset: 3px; }
+.card button {
+  background: #134c48;
+  color: white;
+  justify-content: center;
+  padding-block: 0.85rem;
+}
+.card button:hover { background: #0d3937; }
+.card p { margin: 0; overflow-wrap: anywhere; }
+.error { color: #962c27; font-weight: 500; }
+.workspace a { font-size: 0.92rem; }
