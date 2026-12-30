@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {
-  ArrowLeft,
+  Phone,
   ArrowRight,
   Eye,
   EyeOff,
@@ -90,9 +90,9 @@ export default function StaffLogin({ message }: { message: string | null }) {
             Need help with an appliance? <Link href="/">Chat with us</Link>
           </div>
         </div>
-        <Link href="/" className={styles.back}>
-          <ArrowLeft size={16} /> Back to customer support
-        </Link>
+        <a href="tel:+15550100100" className={styles.back}>
+          <Phone size={16} /> Harlow Bay office · (555) 010-0100
+        </a>
       </section>
       <div className={styles.art}>
         <Image

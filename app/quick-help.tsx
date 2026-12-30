@@ -145,10 +145,16 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
     const panel = log.current;
     if (!panel) return;
     const target = panel.querySelector("[data-visit]");
-    const top = target instanceof HTMLElement ? target.offsetTop - 90 : panel.scrollHeight;
+    const showingForm = target?.querySelector("form");
+    const previous = target?.previousElementSibling;
+    let top = panel.scrollHeight;
+    if (showingForm && previous instanceof HTMLElement) {
+      const firstPrompt = !draft?.name && !draft?.day && !draft?.window;
+      top = (editing || firstPrompt ? showingForm : previous).offsetTop - 12;
+    }
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches && messages.length > 0;
     panel.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
-  }, [messages, pending]);
+  }, [messages, pending, editing, draft]);
 
   async function send(message: string, extra: Record<string, unknown> = {}) {
     if (busy || !message.trim()) return;
@@ -174,6 +180,7 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
         { role: "assistant", body: data.reply, source: data.source },
       ]);
       setDraft(data.draft);
+      if (data.draft && innerWidth <= 720) input.current?.blur();
       setEditing(false);
       setText("");
       setVersion((n) => n + 1);
@@ -181,7 +188,8 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
       setError("Connection interrupted. Refresh to check your last request before retrying.");
     } finally {
       setPending("");
-      if (innerWidth > 720) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+      if (innerWidth > 720 && !extra.details)
+        requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
       setBusy(false);
     }
   }
@@ -393,7 +401,7 @@ export default function QuickHelp({ appliances, areas, windows }: Choices) {
           <div className={styles.actions}>
             <button type="button" onClick={() => send("Speak to a person")} disabled={busy}>
               <Headset size={16} />
-              Ask the office
+              <span>Ask the office</span>
             </button>
             {text.length >= 850 && <small>{text.length}/1000</small>}
             <button type="submit" aria-label="Send message" disabled={busy || !text.trim()}>

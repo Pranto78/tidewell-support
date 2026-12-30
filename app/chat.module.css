@@ -509,7 +509,7 @@
     padding: 10px 8px 14px;
   }
   .form {
-    gap: 12px 9px;
+    gap: 9px;
     margin-left: 0;
     padding: 14px;
   }
@@ -517,11 +517,31 @@
   .form select {
     padding: 8px;
   }
-  .form label:has(input[type="date"]) {
-    grid-column: 1/-1;
+  .panel:has(.form) .compose {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
   }
-  .form label:has(input[type="date"]) + label {
-    grid-column: 1/-1;
+  .panel:has(.form) .actions {
+    gap: 5px;
+    margin: 0;
+  }
+  .panel:has(.form) .actions span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .panel:has(.form) .actions button:first-child {
+    width: 40px;
+    height: 40px;
+  }
+  .form label {
+    min-width: 0;
+  }
+  .form input[type="date"] {
+    appearance: none;
+    min-height: 42px;
+    padding-inline: 4px;
   }
   .review {
     margin-left: 0;
@@ -540,6 +560,12 @@
   }
   .log {
     padding: 10px 5px;
+  }
+}
+@media (max-width: 375px) {
+  .form label:has(input[type="date"]),
+  .form label:has(input[type="date"]) + label {
+    grid-column: 1/-1;
   }
 }
 @media (max-height: 640px) {

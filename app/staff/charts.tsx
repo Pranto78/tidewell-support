@@ -159,12 +159,15 @@ export default function Charts({
                 key={s.status}
                 onFocus={() => setSlice(i)}
                 onBlur={() => setSlice(undefined)}
-                onClick={() => setSlice(slice === i ? undefined : i)}
+                onClick={() => setSlice(i)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSlice(undefined);
+                }}
                 onMouseEnter={() => setSlice(i)}
                 onMouseLeave={() => setSlice(undefined)}
               >
                 <i style={{ background: colors[i] }} />
-                {s.status}
+                {s.status[0].toUpperCase() + s.status.slice(1)}
                 <b>{s.count}</b>
               </button>
             ))}
