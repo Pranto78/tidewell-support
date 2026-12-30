@@ -20,6 +20,7 @@ import {
   type Draft,
   type Openings,
 } from "./visit-rules";
+import { otherItem } from "./scope";
 
 type Queryable = Pool | PoolClient;
 
@@ -40,7 +41,8 @@ export type BookingResult = { reply: string; draft?: Draft; reason?: string; boo
 
 export function eligible(day: string, window: string, zone: Area["zone"], appliance: string) {
   const type = appliances.indexOf(appliance);
-  if (type < 0 || !windows.some((w) => w === window) || closedDay(day) || closedWindow(day, window)) return [];
+  if (type < 0 || !windows.some((w) => w === window) || closedDay(day) || closedWindow(day, window))
+    return [];
   const weekday = new Date(day + "T00:00:00Z").getUTCDay();
   const staff: string[] = [];
   if (zone === "A" && type < 3 && weekday <= 5) staff.push("Tom Alvarez");
@@ -89,9 +91,7 @@ export async function visitOptions(client: Queryable, areaName: string, applianc
   const covered = await coverage(client);
   const area = matchArea(areaName, covered);
   const open =
-    area && appliances.includes(appliance)
-      ? byDay(await freeSlots(client, area.zone, appliance))
-      : undefined;
+    area && appliances.includes(appliance) ? byDay(await freeSlots(client, area.zone, appliance)) : undefined;
   return { ...covered, open };
 }
 
@@ -109,6 +109,10 @@ export function requestsVisit(text: string) {
     /\b(?:(?:don['’]t|do not) (?:want|book|need)|cancel|reschedule|existing booking|my booking (?:status|number))\b/i;
   if (information.test(text) || otherIntent.test(text)) return false;
   if (/\b(?:book|booking|schedule|reserve|arrange|availability|available slots?)\b/i.test(text)) return true;
+  if (
+    /(?:^|\b(?:please|then|ok(?:ay)?|now|and|can you|could you)[, ]+)(?:fix|repair) (?:my|our)\b/i.test(text)
+  )
+    return true;
   const service =
     /\b(?:repair(?:ed|s)?|fix(?:ed)?|visit|appointment|technician|come (?:out|over)|send someone)\b/i;
   const request = /\b(?:need(?:s)?|want|please|would like|i['’]d like|can you send|could you send)\b/i;
@@ -150,7 +154,11 @@ export function visitDraft(text: string, recent: string[], previous?: Draft) {
   if (previous) return readDraft(text, previous);
   let context: Draft = {};
   for (const turn of recent) {
-    if (/^(?:cancel|never ?mind|stop|confirm booking)\b|·|\bTW[- ]?\d{4}\b/i.test(turn) || exclusion(turn)) {
+    if (
+      /^(?:cancel|never ?mind|stop|confirm booking)\b|·|\bTW[- ]?\d{4}\b/i.test(turn) ||
+      exclusion(turn) ||
+      otherItem(turn)
+    ) {
       context = {};
       continue;
     }
@@ -205,7 +213,10 @@ export async function booking(
   if (!area || !appliance)
     return {
       reply:
-        "Happy to help! I can check availability for " +
+        (appliance && draft.fault
+          ? "I’m sorry your " + appliance + " is giving you trouble. Let’s get it sorted. "
+          : "Happy to help! ") +
+        "I can check availability for " +
         (appliance ? "your " + appliance : "a repair visit") +
         (day ? " on " + dayLabel(day) + " 2026" : "") +
         ". Fill in the form below and you’ll see the open times. Nothing is reserved until you confirm.",

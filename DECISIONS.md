@@ -10,6 +10,8 @@
 
 **Refunds.** All requests reach staff. The queue flags them for manager review, including amounts over $150. The export lacks fee breakdowns and reliable completion dates. Automating refunds would risk including excluded fees. No approval is promised.
 
+**Limits in code.** `lib/scope.ts` turns away items outside the published repair list and refuses questions about company finances, staff, other customers or system access before the model runs. The model classifies wording the rules miss, and code writes both replies. Internal files are never imported, retrieval excludes them, and model answers are checked for internal terms.
+
 **Evidence and cost.** The initial run passed 17/20. It exposed missing estimate wording, an expired discount issue and a test that flagged the public office number. A product question initially retrieved booking rules, and a brand follow-up produced invalid JSON. Topic hints and a strict response schema fixed both cases. The expanded suite passed 20/20 with six Groq calls using 9,439 input and 590 output tokens. At [published rates](https://console.groq.com/docs/model/openai/gpt-oss-120b) of $0.33 and $0.71 per million respectively, that is about $0.00353 for 20 conversations or **$0.000177 per conversation** in this mix. This estimate excludes hosting and can differ from actual billing.
 
 **Two more days.** I would expand coverage of ambiguous follow-ups, agree on calendar and refund rules with Marta, and add individual staff accounts with MFA, retention controls and handoff resolution. The current login uses one seeded identity. The production deployment still needs a signed-in Vercel account.

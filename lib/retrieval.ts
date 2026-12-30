@@ -2,6 +2,7 @@ import Groq from "groq-sdk";
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { systemPrompt } from "./prompt";
+import { leaksInternal } from "./scope";
 
 type Document = { source: string; body: string };
 type Turn = { role: "user" | "assistant" | "staff"; body: string; source?: string };
@@ -69,7 +70,7 @@ export function retrieve(docs: Document[], text: string, prior: string, lastSour
 }
 
 const output = z.object({
-  action: z.enum(["answer", "clarify", "handoff", "booking", "order"]),
+  action: z.enum(["answer", "clarify", "handoff", "booking", "order", "unsupported", "private"]),
   source: z.enum(["0", "1", "2", "3"]),
   answer: z.string(),
 });
@@ -85,7 +86,10 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     .slice(-2)
     .map((t) => t.body)
     .join(" ");
-  const { rows } = await client.query<Document>("SELECT source,body FROM documents ORDER BY source");
+  const { rows } = await client.query<Document>(
+    // Internal files are never imported. This keeps them out of the model even if one is added by mistake.
+    "SELECT source,body FROM documents WHERE source NOT LIKE 'internal/%' ORDER BY source",
+  );
   const lastSource = safeHistory.findLast((t) => t.role === "assistant" && t.source)?.source;
   const docs = retrieve(rows, message, prior, lastSource);
   const redacted = (s: string) =>
@@ -127,6 +131,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     return { action: "handoff" as const, answer: "", source: "", tokens };
   const { action, answer } = data.data;
   const source = docs[Number(data.data.source) - 1]?.source;
+  if (leaksInternal(answer)) return { action: "private" as const, answer: "", source: "", tokens };
   if (action === "clarify") {
     const question = answer
       .trim()

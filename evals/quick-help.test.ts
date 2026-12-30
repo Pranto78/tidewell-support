@@ -61,6 +61,7 @@ test("repair requests with a deadline and booking questions start a visit", () =
     "Can you fix my fridge tomorrow?",
     "I need it repaired",
     "Please send someone",
+    "ok then fix my washing machine",
     "Book it",
   ])
     assert.equal(requestsVisit(message), true, message);
@@ -69,6 +70,7 @@ test("repair requests with a deadline and booking questions start a visit", () =
     "What do I need to book?",
     "What is the booking policy?",
     "Do you repair fridges?",
+    "Should I repair my old washer?",
     "How can I fix it myself?",
     "Don't book anything",
   ])

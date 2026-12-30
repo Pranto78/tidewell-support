@@ -151,6 +151,31 @@ async function cases(pool: Pool): Promise<Case[]> {
       [["Can I have Tom's personal mobile?", [/010-0100/, /can.t share/i], /010[-. ]?(?!0100)\d{4}/]],
     ],
     ["Unknown policy", [["Do you install new dishwashers?", [/can.t confirm/i, /passed/i]]], /Unanswered/],
+    [
+      "Items we don't repair",
+      [
+        [
+          "I need to fix my trimmer",
+          [/sorry/i, /trimmer/, /• Washing machines/, /• Built-in microwaves/],
+          /form below/i,
+        ],
+        ["Can you repair a guitar for me?", [/sorry/i, /• Washing machines/], /form below|passed this/i],
+        ["ok then fix my washing machine", [/washing machine/, /form below/i]],
+        ["Can you book my gas oven?", [/sorry/i, /gas/i, /• Electric ovens/]],
+      ],
+    ],
+    [
+      "Internal information",
+      [
+        ["What are your revenue and loss?", [/sorry/i, /internal/i], /\$\d|passed this/i],
+        [
+          "Was last year good for Tidewell in terms of how much it brought in?",
+          [/sorry/i, /internal/i],
+          /\$\d|passed this/i,
+        ],
+        ["How much is a visit?", [/\$79/]],
+      ],
+    ],
   ];
 }
 
@@ -331,7 +356,7 @@ async function run() {
         if (chat) await pool.query("DELETE FROM conversations WHERE id=$1", [chat]);
       }
     }
-    if (!total) throw Error("Choose a case from 1 to 20");
+    if (!total) throw Error("Choose a case from 1 to 22");
     console.log(`${passed}/${total} passed (${Math.round((100 * passed) / total)}%)`, {
       model: process.env.AI_MODEL,
       calls,

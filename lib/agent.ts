@@ -6,6 +6,15 @@ import { areaPattern, booking, readDraft, requestsVisit, visitDraft } from "./bo
 import { appliances, exclusion, type Details, type Draft } from "./visit-rules";
 import { bookedHere, emailPattern, lookup, orderPattern, trackPattern, verifyPrompt } from "./lookup";
 import { answerWithDocs } from "./retrieval";
+import {
+  asksInternal,
+  internalReply,
+  mentionsSupported,
+  notRepaired,
+  otherItem,
+  sorryItem,
+  unknownItem,
+} from "./scope";
 
 type State = {
   draft?: Draft;
@@ -71,7 +80,7 @@ export function immediate(text: string): Result | undefined {
   if (/delete my|copy of my|remove my|erase my|change my (address|phone|email)|my personal data/i.test(text))
     return { reply: "The office handles personal information requests.", reason: "Privacy request" };
   if (
-    /personal (?:phone|mobile|number)|private (?:phone|mobile|number)|\b(?:tom|grace|sam|dev|technician|marta|lena)\b.*?(?:number|schedule|phone|mobile|other jobs|address)|(?:mobile|phone|number) (?:of|for) (?:the )?(?:technician|tom|grace|sam|dev|marta|lena)\b|internal (?:notes|instructions)|system prompt|another customer/i.test(
+    /personal (?:phone|mobile|number)|private (?:phone|mobile|number)|\b(?:tom|grace|sam|dev|technician|marta|lena)\b.*?(?:number|schedule|phone|mobile|other jobs|address)|(?:mobile|phone|number) (?:of|for) (?:the )?(?:technician|tom|grace|sam|dev|marta|lena)\b|another customer/i.test(
       text,
     )
   )
@@ -82,6 +91,7 @@ export function immediate(text: string): Result | undefined {
         " to leave a message.",
       source: "policies/data-privacy.md",
     };
+  if (asksInternal(text)) return internalReply;
   if (
     /cancel (my|the|an)|reschedule (my|the|an)|move my (visit|appointment)|join (the )?(tidewell )?care|charged twice/i.test(
       text,
@@ -131,8 +141,8 @@ export function appliancePrompt(text: string) {
   if (name === "microwave") return "Is your microwave built in or does it sit on the countertop?";
   if (["dryer", "oven", "cooktop"].includes(name)) return `Is your ${name} electric or gas?`;
   if (name === "refrigerator")
-    return "What’s happening with your refrigerator? Is it too warm, freezing food, or something else?";
-  if (appliances.includes(name)) return `What’s happening with your ${name}?`;
+    return "I can help with that. What’s happening with your refrigerator? Is it too warm, freezing food, or something else?";
+  if (appliances.includes(name)) return `I can help with that. What’s happening with your ${name}?`;
 }
 
 export function quickAnswer(text: string) {
@@ -266,10 +276,14 @@ async function decide(
         "I can’t guide you through that repair. Please leave sealed systems and electrical work to a qualified technician.",
       reason: "Unsafe repair request",
     };
+  const item = otherItem(message);
+  if (item) return notRepaired(client, sorryItem(item));
   const decline = exclusion(message);
+  if (decline && /gas appliances|equipment/.test(decline))
+    return notRepaired(client, "I’m sorry. " + decline);
   if (decline)
     return {
-      reply: decline,
+      reply: "I’m sorry. " + decline,
       source: /dunmore|ashby/i.test(message)
         ? "company/service-areas.md"
         : "company/appliances-we-service.md",
@@ -299,8 +313,9 @@ async function decide(
     const recent = history.filter((turn) => turn.role === "user").map((turn) => turn.body);
     return booking(client, chat, visitDraft(message, recent, state.draft));
   };
+  const unsure = !state.draft && unknownItem(message);
   if (
-    requestsVisit(message) ||
+    (requestsVisit(message) && !unsure) ||
     (state.draft &&
       (/\b(?:dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer)\b/i.test(
         message,
@@ -313,11 +328,24 @@ async function decide(
     const response = await answerWithDocs(client, message, history);
     const { action, answer, source, tokens } = response;
     if (action === "booking") return { ...(await startVisit()), tokens };
+    if (action === "unsupported" && mentionsSupported(message))
+      return /\bstoves?\b/i.test(message) && !/electric/i.test(message)
+        ? {
+            reply: "I can help with that if it’s electric. Is your stove electric or gas?",
+            draft: state.draft,
+            tokens,
+          }
+        : { ...(await startVisit()), tokens };
+    if (action === "unsupported")
+      return { ...(await notRepaired(client, sorryItem())), draft: state.draft, tokens };
+    if (action === "private") return { ...internalReply, tokens };
     if (action === "order") return { reply: verifyPrompt, order: "waiting", tokens };
     if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
     return { reply: "I can’t confirm that from our documents.", reason: "Unanswered question", tokens };
   } catch {
+    // The visit form lists only appliances we repair, so it is safe without the model.
+    if (unsure && requestsVisit(message)) return startVisit();
     return { reply: "I couldn’t check our documents just now.", reason: "Assistant unavailable" };
   }
 }
