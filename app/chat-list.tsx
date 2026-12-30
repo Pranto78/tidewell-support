@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { CalendarCheck2, Headset, MessageCircle, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
 import type { ChatSummary } from "@/lib/chats";
+import { ListSkeleton } from "./skeleton";
 import styles from "./chat-list.module.css";
 
 const when = (value: string) =>
@@ -11,7 +12,7 @@ const when = (value: string) =>
     minute: "2-digit",
   });
 
-const foldKey = "tidewell-chat-list-folded";
+export const foldKey = "tidewell-chat-list-folded";
 const watchers = new Set<() => void>();
 function watch(update: () => void) {
   watchers.add(update);
@@ -36,7 +37,7 @@ export default function ChatList({
   chats,
   current,
   shown,
-  folded,
+  loading,
   busy,
   onOpen,
   onNew,
@@ -46,7 +47,7 @@ export default function ChatList({
   chats: ChatSummary[];
   current?: string;
   shown: boolean;
-  folded: boolean;
+  loading: boolean;
   busy: boolean;
   onOpen: (id: string) => void;
   onNew: () => void;
@@ -56,13 +57,7 @@ export default function ChatList({
   return (
     <>
       {shown && <div className={styles.shade} onClick={onClose} />}
-      <aside
-        id="chat-list"
-        className={styles.list}
-        data-shown={shown}
-        data-folded={folded}
-        aria-label="Your chats"
-      >
+      <aside id="chat-list" className={styles.list} data-shown={shown} aria-label="Your chats">
         <div className={styles.head}>
           <h2>Your chats</h2>
           <button
@@ -78,7 +73,8 @@ export default function ChatList({
         <button type="button" className={styles.start} onClick={onNew} disabled={busy}>
           <SquarePen size={16} /> Start a new chat
         </button>
-        {!chats.length && <p>Your chats will be saved here, in this browser only.</p>}
+        {loading && <ListSkeleton />}
+        {!loading && !chats.length && <p>Your chats will be saved here, in this browser only.</p>}
         <ul>
           {chats.map(({ id, title, updated, booked, office, unread }) => {
             const Icon = booked ? CalendarCheck2 : office ? Headset : MessageCircle;

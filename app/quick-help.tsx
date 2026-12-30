@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "@/lib/visit-rules";
 import type { ChatSummary, Message, OpenChat } from "@/lib/chats";
 import styles from "./chat.module.css";
 
 import Brand, { Mark } from "./brand";
-import ChatList, { setFolded, useFolded } from "./chat-list";
+import ChatList, { foldKey, setFolded, useFolded } from "./chat-list";
 import ReplyText from "./reply-text";
+import { ChatSkeleton, InlineScript } from "./skeleton";
 import VisitForm from "./visit-form";
 import {
   ArrowUp,
@@ -30,6 +31,11 @@ import {
 const bookVisit = "Book a repair visit";
 const resume = "Back to the assistant";
 const openKey = "tidewell-open-chat";
+// The server can't see browser storage. This sets the same attributes React sets once it starts.
+const beforePaint = `try{var d=document.currentScript.parentElement.dataset;
+if(sessionStorage.getItem("${openKey}"))d.opening="true";
+if(localStorage.getItem("${foldKey}")==="yes")d.folded="true"}catch(e){}`;
+const noUpdates = () => () => {};
 const shortcuts = [
   { label: "Visit prices", message: "How much is a visit?", Icon: Tag },
   { label: "Service areas", message: "Do you cover my area?", Icon: MapPin },
@@ -140,9 +146,16 @@ export default function QuickHelp() {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const returning = useSyncExternalStore(
+    noUpdates,
+    () => !!sessionStorage.getItem(openKey),
+    () => false,
+  );
   const [error, setError] = useState("");
   const [pending, setPending] = useState("");
   const log = useRef<HTMLDivElement>(null);
+  const justOpened = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const [retry, setRetry] = useState<string>();
   useEffect(() => {
@@ -153,6 +166,7 @@ export default function QuickHelp() {
   }, [text]);
 
   function show(chat?: OpenChat) {
+    justOpened.current = true;
     setCurrent(chat?.id);
     setMessages(chat?.messages ?? []);
     setDraft(chat?.draft);
@@ -177,7 +191,9 @@ export default function QuickHelp() {
         if (!controller.signal.aborted) setError("Couldn’t load your earlier chats. Try refreshing.");
       })
       .finally(() => {
-        if (!controller.signal.aborted) setBusy(false);
+        if (controller.signal.aborted) return;
+        setBusy(false);
+        setLoading(false);
       });
     return () => controller.abort();
   }, []);
@@ -209,7 +225,7 @@ export default function QuickHelp() {
 
   useEffect(() => {
     const panel = log.current;
-    if (!panel) return;
+    if (!panel || loading) return;
     const target = panel.querySelector("[data-visit]");
     const showingForm = target?.querySelector("form");
     const previous = target?.previousElementSibling;
@@ -218,9 +234,11 @@ export default function QuickHelp() {
       const firstPrompt = !draft?.name && !draft?.day && !draft?.window;
       top = (editing || firstPrompt ? showingForm : previous).offsetTop - 12;
     }
-    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches && messages.length > 0;
+    // A chat that was just opened starts at its latest message. New messages scroll into view.
+    const smooth = !justOpened.current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    justOpened.current = false;
     panel.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
-  }, [messages, pending, editing, draft]);
+  }, [messages, pending, editing, draft, loading]);
 
   async function send(message: string, extra: Record<string, unknown> = {}) {
     if (busy || !message.trim()) return;
@@ -311,12 +329,18 @@ export default function QuickHelp() {
   const unread = chats.reduce((total, chat) => total + chat.unread, 0);
   const welcome = !messages.length && !pending;
   return (
-    <div className={styles.app} data-folded={folded}>
+    <div
+      className={styles.app}
+      data-folded={folded}
+      data-opening={loading && returning}
+      suppressHydrationWarning
+    >
+      <InlineScript html={beforePaint} />
       <ChatList
         chats={chats}
         current={current}
         shown={listShown}
-        folded={folded}
+        loading={loading}
         busy={busy}
         onOpen={openChat}
         onNew={newChat}
@@ -345,14 +369,20 @@ export default function QuickHelp() {
               <Phone size={17} />
               <span>(555) 010-0100</span>
             </a>
-            {!welcome && (
-              <button type="button" disabled={busy} onClick={newChat}>
+            {(!welcome || loading) && (
+              <button
+                type="button"
+                className={loading ? styles.whenOpening : undefined}
+                disabled={busy}
+                onClick={newChat}
+              >
                 <SquarePen size={16} />
                 New chat
               </button>
             )}
           </div>
         </header>
+        {loading && <ChatSkeleton />}
         <main className={styles.panel} data-welcome={welcome} aria-label="Tidewell customer chat">
           {welcome ? (
             <div className={styles.welcome}>

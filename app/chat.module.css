@@ -99,6 +99,64 @@
   flex: 1;
   min-height: 0;
 }
+/* A refresh shows this outline instead of the welcome page while the open chat loads. */
+.opening,
+.whenOpening,
+.app[data-opening="true"] .panel:not(.opening) {
+  display: none;
+}
+.app[data-opening="true"] .opening {
+  display: flex;
+}
+.app[data-opening="true"] .whenOpening {
+  display: inline-flex;
+}
+.ghosts {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 20px var(--side) 0;
+}
+.ghosts > div > i {
+  height: 48px;
+  margin: 0 0 26px auto;
+  border-radius: 20px 20px 5px;
+}
+.ghosts > div > div {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 34px;
+}
+.ghosts > div > div > i {
+  flex: none;
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+}
+.ghosts > div > div > div {
+  display: grid;
+  gap: 13px;
+  width: min(95%, 620px);
+  padding-top: 8px;
+}
+.opening .compose > i {
+  margin: 8px 3px 0;
+}
+.opening .compose > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 15px;
+}
+.opening .compose > div i {
+  width: 136px;
+  height: 38px;
+  border-radius: 22px;
+}
+.opening .compose > div i:last-child {
+  width: 40px;
+  height: 40px;
+}
 .panel[data-welcome="true"] {
   justify-content: safe center;
   overflow-y: auto;

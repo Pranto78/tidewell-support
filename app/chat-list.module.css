@@ -45,6 +45,23 @@
   font-size: 0.85rem;
   color: var(--muted);
 }
+.ghosts > div {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 68px;
+  padding: 0 11px;
+}
+.ghosts > div > i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.ghosts span {
+  display: grid;
+  flex: 1;
+  gap: 9px;
+}
 .list ul {
   flex: 1;
   min-height: 0;
@@ -142,7 +159,7 @@
       margin-left 0.28s var(--curve),
       visibility 0.28s;
   }
-  .list[data-folded="true"] {
+  [data-folded="true"] > .list {
     margin-left: -284px;
     visibility: hidden;
   }
