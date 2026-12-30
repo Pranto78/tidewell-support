@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { POST } from "../app/api/chat/route";
 import { immediate, quickAnswer } from "../lib/agent";
 import { eligible, readDraft, requestsVisit, visitDraft } from "../lib/booking";
+import { trackPattern } from "../lib/lookup";
 import { exclusion, fullAddress, nextOpenings, parseCoverage, visitErrors } from "../lib/visit-rules";
 
 test("the current price list governs the visit fee", () => {
@@ -173,4 +174,11 @@ test("suggested times start from the requested date, then look earlier", () => {
     { day: "2026-12-07", window: "16:00-19:00" },
     { day: "2026-12-03", window: "16:00-19:00" },
   ]);
+});
+
+test("tracking questions are recognised without catching new bookings", () => {
+  for (const message of ["Check my order status", "How can I track my booking?", "what is my order ID", "Where is my repair?"])
+    assert.equal(trackPattern.test(message), true, message);
+  for (const message of ["Book a repair visit", "I want to order a repair", "How much is a visit?"])
+    assert.equal(trackPattern.test(message), false, message);
 });

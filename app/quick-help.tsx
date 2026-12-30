@@ -6,6 +6,7 @@ import type { Message } from "@/lib/agent";
 import styles from "./chat.module.css";
 
 import Brand, { Mark } from "./brand";
+import ReplyText from "./reply-text";
 import VisitForm from "./visit-form";
 import {
   ArrowUp,
@@ -48,14 +49,20 @@ function Reply({ message }: { message: Message }) {
       setFailed(true);
     }
   };
-  if (message.role === "user") return <div className={styles.user}>{message.body}</div>;
+  // The form and the reply already show these details, so keep the customer's bubble short.
+  if (message.role === "user")
+    return (
+      <div className={styles.user}>
+        {message.body.startsWith("Check this visit — ") ? "Check my visit details" : message.body}
+      </div>
+    );
   const source = message.source?.split("/").pop()?.replace(".md", "").replaceAll("-", " ");
   return (
     <article className={styles.bot}>
       <Mark size={31} />
       <div>
         <strong>Tidewell</strong>
-        <p>{message.body}</p>
+        <ReplyText body={message.body} />
         <div className={styles.source}>
           {source && (
             <span>

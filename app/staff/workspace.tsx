@@ -97,6 +97,7 @@ function Details({
           {job && (
             <div className={css.note}>
               <h3>
+                {job.reference && job.reference + " · "}
                 {job.day} · {job.window}
               </h3>
               <p>
@@ -145,6 +146,7 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
       r.customer?.appliance,
       r.customer?.address,
       r.customer?.day,
+      r.customer?.reference,
     ]
       .join(" ")
       .toLowerCase();

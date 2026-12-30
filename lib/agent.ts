@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { topics } from "./knowledge";
 import { areaPattern, booking, readDraft, requestsVisit, visitDraft } from "./booking";
 import { appliances, exclusion, type Details, type Draft } from "./visit-rules";
-import { emailPattern, lookup, orderPattern, verifyPrompt } from "./lookup";
+import { bookedHere, emailPattern, lookup, orderPattern, trackPattern, verifyPrompt } from "./lookup";
 import { answerWithDocs } from "./retrieval";
 
 type State = {
@@ -206,12 +206,12 @@ async function decide(
     return { reply: "I’ve cleared the current request. Existing appointments haven’t changed." };
   if (state.waitingContact && (emailPattern.test(message) || contactPattern.test(message)))
     return { reply: "Thank you. Your contact details have been added for the office." };
+  const own = state.booked && (await bookedHere(client, chat, message));
+  if (own) return { ...own, draft: state.draft };
   if (
     orderPattern.test(message) ||
     (state.order && (/\d{4}/.test(message) || emailPattern.test(message))) ||
-    /\b(order|job) (?:id|number|status|update)|where(?:’s| is|'s) my (?:order|repair)|track (?:my|an) order|check (my |an )?order/i.test(
-      message,
-    )
+    trackPattern.test(message)
   )
     return lookup(client, message, state.order, state.failures);
   const prompt = appliancePrompt(message);

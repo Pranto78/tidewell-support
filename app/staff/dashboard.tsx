@@ -11,7 +11,7 @@ export type Entry = {
   reason?: string;
   summary?: string;
   contact?: string;
-  customer?: Details;
+  customer?: Details & { reference?: string };
   technician?: string;
   visit?: string;
 };

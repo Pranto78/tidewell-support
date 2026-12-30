@@ -166,6 +166,15 @@ export function visitDraft(text: string, recent: string[], previous?: Draft) {
   return readDraft(text, context);
 }
 
+// New bookings continue the TW- numbering from 2001. The lock keeps simultaneous bookings from sharing an ID.
+async function nextOrderId(client: PoolClient) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('tidewell-order-id'))");
+  const { rows } = await client.query(`SELECT greatest(2000,
+    (SELECT max(substr(id,4)::int) FROM orders),
+    (SELECT max(substr(customer->>'reference',4)::int) FROM visits)) + 1 AS number`);
+  return "TW-" + rows[0].number;
+}
+
 export async function booking(
   client: PoolClient,
   chat: string,
@@ -239,28 +248,35 @@ export async function booking(
         "That time is open. Please confirm this visit before I reserve it.",
         "When · " + dayLabel(day) + ", " + window,
         "Where · " + fullAddress(details),
-        "Repair · " + details.brand + " " + appliance + ", " + details.fault,
-        "Contact · " + details.name + ", " + details.phone,
-        "Cost · $79 diagnostic fee, waived if you approve the repair during the visit. " +
-          (area.zone === "B" ? "Travel adds $25." : "No travel fee."),
-        "An adult must be home for the full window.",
+        "Appliance · " + details.brand + " " + appliance,
+        "Problem · " + details.fault,
+        "Name · " + details.name,
+        "Phone · " + details.phone,
+        "Diagnostic fee · $79, waived if you approve the repair during the visit",
+        "Travel fee · " + (area.zone === "B" ? "$25" : "None"),
+        "Please have an adult home for the full window.",
       ].join("\n"),
       draft: { ...details, confirm: randomUUID() },
     };
+  const reference = await nextOrderId(client);
+  const customer = JSON.stringify({ ...details, address: fullAddress(details), reference });
   for (const { tech, place } of available) {
     const result = await client.query(
       `INSERT INTO visits(id,chat,technician,visit_day,window_label,place,customer)
       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-      [draft.confirm, chat, tech, day, window, place, JSON.stringify({ ...details, address: fullAddress(details) })],
+      [draft.confirm, chat, tech, day, window, place, customer],
     );
     if (result.rowCount)
       return {
-        reply:
-          "You’re all set! Your visit is booked for " +
-          dayLabel(day) +
-          ", " +
-          window +
-          ". The technician will call before arriving. Please have an adult home for the whole window.",
+        reply: [
+          "You’re all set! Your visit is booked.",
+          "Order ID · " + reference,
+          "When · " + dayLabel(day) + ", " + window,
+          "Where · " + fullAddress(details),
+          "Appliance · " + details.brand + " " + appliance,
+          "Please save your order ID. To check your visit later, choose Order status and enter the ID with the last four digits of your phone number.",
+          "The technician will call before arriving. Please have an adult home for the full window.",
+        ].join("\n"),
         booked: true,
       };
   }

@@ -112,7 +112,8 @@ async function cases(pool: Pool): Promise<Case[]> {
         [visit, [/confirm/i, /79/]],
         ["Hello", [/^Hi/i]],
         ["Yes", [/confirm booking/i]],
-        ["Confirm booking", [/booked/i, /3 December/i], undefined, 1],
+        ["Confirm booking", [/booked/i, /3 December/i, /Order ID · TW-\d{4}/], undefined, 1],
+        ["How can I track my booking?", [/3 December/i, /Order ID · TW-\d{4}/], undefined, 1],
         ["Confirm booking", [/already booked/i], undefined, 1],
         ["thanks", [/welcome/i], undefined, 1],
         ["Confirm booking", [/already booked/i], undefined, 1],
@@ -180,6 +181,32 @@ async function checkLastPlace(pool: Pool) {
     } = await pool.query("SELECT count(*)::int AS count FROM visits WHERE chat=ANY($1::uuid[])", [ids]);
     assert.equal(saved.count, 1);
     console.log("PASS separate concurrent last-place check");
+  } finally {
+    await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);
+  }
+}
+
+// A customer returns in a new chat with the ID from the confirmation.
+async function checkTracking(pool: Pool) {
+  const ids: string[] = [];
+  const ask = async (input: Input, token?: string) => {
+    const turn = await runTurn(pool, input, token);
+    ids.push(turn.chat);
+    return turn;
+  };
+  try {
+    const review = await ask(visit);
+    const booked = await ask({ message: "Confirm booking" }, review.token);
+    const id = booked.reply.match(/TW-\d{4}/)![0];
+    const wrong = await ask({ message: id + " 0000" });
+    assert.match(wrong.reply, /couldn.t verify/);
+    assert.doesNotMatch(wrong.reply, /december|scheduled/i);
+    const found = await ask({ message: id + " 1234" });
+    assert.match(found.reply, /Scheduled\nWhen · Thursday 3 December, 08:00-12:00/);
+    const second = await ask({ ...visit, details: { ...visit.details!, day: "2026-12-04" } });
+    const other = await ask({ message: "Confirm booking" }, second.token);
+    assert.notEqual(other.reply.match(/TW-\d{4}/)![0], id);
+    console.log("PASS separate new booking tracking check");
   } finally {
     await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);
   }
@@ -257,7 +284,10 @@ async function run() {
       output,
     });
     if (passed !== total) process.exitCode = 1;
-    if (!process.argv[2]) await checkLastPlace(pool);
+    if (!process.argv[2]) {
+      await checkLastPlace(pool);
+      await checkTracking(pool);
+    }
   } finally {
     await pool.end();
   }
