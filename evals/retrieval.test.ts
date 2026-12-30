@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { completeEstimate, immediate, quickAnswer, smallTalk } from "../lib/agent";
+import { appliancePrompt, completeEstimate, immediate, quickAnswer, smallTalk } from "../lib/agent";
 import { retrieve } from "../lib/retrieval";
 
 const appliances = "company/appliances-we-service.md";
@@ -25,6 +25,26 @@ test("greetings, thanks and help are conversational without a provider call", ()
   assert.match(smallTalk("Thanks!")!, /welcome/i);
   assert.match(smallTalk("Can you help me?")!, /booking/i);
   assert.equal(quickAnswer("how much is a visit!")?.source, price);
+});
+
+test("appliance selections move on to the symptom or necessary type", () => {
+  assert.match(appliancePrompt("Freeze")!, /freezer or a refrigerator/i);
+  for (const text of ["refrigerator", "my fridge!", "It's a refrigerator."]) {
+    const reply = appliancePrompt(text)!;
+    assert.match(reply, /your refrigerator/i);
+    assert.doesNotMatch(reply, /freezer|office/i);
+  }
+  assert.match(appliancePrompt("Freezer")!, /your freezer/i);
+  assert.match(appliancePrompt("washer")!, /washing machine/i);
+  assert.match(appliancePrompt("oven")!, /electric or gas/i);
+  assert.match(appliancePrompt("microwave")!, /built in/i);
+  for (const message of [
+    "my fridge is too warm",
+    "book a refrigerator repair",
+    "gas oven",
+    "my fridge is smoking",
+  ])
+    assert.equal(appliancePrompt(message), undefined);
 });
 
 test("a greeting never consumes a real question, emergency or staff request", () => {

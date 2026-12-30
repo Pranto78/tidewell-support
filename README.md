@@ -50,7 +50,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 The evaluation runner checks the connected database name, imports the supplied fixtures, calls the same server function used by chat, checks replies and database effects, and removes its own chats. It needs a working Groq key. It exits unsuccessfully if a check fails. Test cases and expectations are in [evals/run.ts](evals/run.ts).
 
-The latest full local run passed **20/20** and the concurrent booking check. Five turns used Groq, including a question about products and a follow-up about brands. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
+The latest full local run passed **20/20** and the concurrent booking check. Six turns used Groq, including questions about products, brands and refrigerator troubleshooting. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
 
 ## Deploy
 

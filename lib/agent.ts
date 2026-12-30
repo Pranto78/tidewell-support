@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { topics } from "./knowledge";
-import { booking, exclusion, readDraft, type Draft, type Details } from "./booking";
+import { appliances, booking, exclusion, readDraft, type Draft, type Details } from "./booking";
 import { emailPattern, lookup, orderPattern, verifyPrompt } from "./lookup";
 import { answerWithDocs } from "./retrieval";
 
@@ -113,6 +113,24 @@ export function smallTalk(text: string) {
     return "I’m Tidewell’s AI assistant. I can help with repair prices, troubleshooting, bookings or an existing order. What would you like to do?";
 }
 
+// A short appliance selection answers our question. Ask for the missing detail next.
+export function appliancePrompt(text: string) {
+  const name = text
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:it['’]s |it is |i mean |i have )?(?:my |the |an? )?/, "")
+    .replace(/[.!?,\s]+$/, "")
+    .replace(/^fridge$/, "refrigerator")
+    .replace(/^washer$/, "washing machine")
+    .replace(/^built in microwave$/, "built-in microwave");
+  if (name === "freeze") return "Do you mean a freezer or a refrigerator?";
+  if (name === "microwave") return "Is your microwave built in or does it sit on the countertop?";
+  if (["dryer", "oven", "cooktop"].includes(name)) return `Is your ${name} electric or gas?`;
+  if (name === "refrigerator")
+    return "What’s happening with your refrigerator? Is it too warm, freezing food, or something else?";
+  if (appliances.includes(name)) return `What’s happening with your ${name}?`;
+}
+
 export function quickAnswer(text: string) {
   const normalize = (s: string) =>
     s
@@ -194,6 +212,15 @@ async function decide(
     )
   )
     return lookup(client, message, state.order, state.failures);
+  const prompt = appliancePrompt(message);
+  if (prompt) {
+    if (state.draft) {
+      const draft = readDraft(message, { ...state.draft, appliance: undefined });
+      if (draft.appliance) return booking(client, chat, draft);
+      return { reply: prompt, draft };
+    }
+    return { reply: prompt };
+  }
   const quick = quickAnswer(message);
   if (quick) return quick;
   if (
