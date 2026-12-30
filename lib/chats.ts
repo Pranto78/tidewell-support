@@ -20,7 +20,7 @@ export const browserHash = (token: string) => createHash("sha256").update(token)
 export async function listChats(pool: Pool, token: string) {
   const { rows } = await pool.query<ChatSummary>(
     `SELECT c.id, left(first.body,80) AS title, c.updated_at AS updated,
-      EXISTS(SELECT 1 FROM visits v WHERE v.chat=c.id) AS booked,
+      EXISTS(SELECT 1 FROM visits v WHERE v.chat=c.id AND v.cancelled_at IS NULL) AS booked,
       EXISTS(SELECT 1 FROM handoffs h WHERE h.chat=c.id) AS office,
       (SELECT count(*)::int FROM messages m WHERE m.chat=c.id AND m.role='staff' AND m.id>c.last_seen) AS unread
     FROM conversations c
@@ -38,10 +38,10 @@ export async function listChats(pool: Pool, token: string) {
 export async function openChat(pool: Pool, token: string, id: string): Promise<OpenChat | undefined> {
   const {
     rows: [chat],
-  } = await pool.query("SELECT id,state FROM conversations WHERE id=$1 AND guest_hash=$2", [
-    id,
-    browserHash(token),
-  ]);
+  } = await pool.query(
+    "SELECT id,state, EXISTS(SELECT 1 FROM visits WHERE chat=$1 AND cancelled_at IS NULL) AS booked FROM conversations WHERE id=$1 AND guest_hash=$2",
+    [id, browserHash(token)],
+  );
   if (!chat) return;
   const { rows } = await pool.query("SELECT id,role,body,source FROM messages WHERE chat=$1 ORDER BY id", [
     id,
@@ -67,7 +67,7 @@ export async function openChat(pool: Pool, token: string, id: string): Promise<O
       return { role, body, source };
     }),
     draft: chat.state.draft,
-    booked: !!chat.state.booked,
+    booked: chat.booked,
     staff: !!chat.state.staff,
   };
 }

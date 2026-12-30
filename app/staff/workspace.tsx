@@ -175,6 +175,9 @@ function Details({
           {job && (
             <div className={css.note}>
               <h3>
+                <b className={css.badge} data-state={current.status}>
+                  {current.status}
+                </b>{" "}
                 {job.reference && job.reference + " · "}
                 {job.day} · {job.window}
               </h3>
@@ -226,6 +229,7 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
     const plain = [
       label(r),
       r.preview,
+      r.status,
       r.reason,
       r.contact,
       r.technician,
@@ -265,7 +269,7 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
               }}
             />
           </label>
-          {!booking && !hand && (
+          {!hand && (
             <label className={css.select}>
               <SlidersHorizontal size={15} />
               <select
@@ -277,9 +281,12 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
                 }}
               >
                 <option value="All">All activity</option>
-                <option>Chat</option>
-                <option>Handoff</option>
-                <option>Booked</option>
+                {(booking
+                  ? ["Scheduled", "Rescheduled", "Cancelled"]
+                  : ["Chat", "Handoff", "Booked", "Cancelled"]
+                ).map((status) => (
+                  <option key={status}>{status}</option>
+                ))}
               </select>
               <ChevronDown size={14} />
             </label>
@@ -334,6 +341,7 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
             {rows.map((r) => (
               <Link
                 className={css.row}
+                data-cancelled={booking && r.status === "Cancelled"}
                 prefetch={false}
                 scroll={false}
                 key={r.visit || r.id}
@@ -349,6 +357,9 @@ function Records({ list, active }: { list: Entry[]; active: DashboardProps["acti
                   <>
                     <span>
                       {r.customer.day} · {r.customer.window}
+                      <b className={css.badge + " " + css.below} data-state={r.status}>
+                        {r.status}
+                      </b>
                     </span>
                     <span>{r.customer.appliance}</span>
                     <span>{r.technician}</span>
@@ -418,6 +429,16 @@ export default function Workspace(props: DashboardProps) {
   const [collapsed, setCollapsed] = useState(false);
   const router = useRouter();
   const [refreshing, refresh] = useTransition();
+  useEffect(() => {
+    if (active !== "Bookings") return;
+    // Match the inbox's ten-minute limit so background refresh cannot keep a session alive.
+    let left = 40;
+    const timer = setInterval(() => {
+      if (!left--) clearInterval(timer);
+      else if (!document.hidden) router.refresh();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [active, router]);
   const home = active === "Dashboard";
   const list = home || active === "AI Config" ? sections.Conversations : sections[active];
   const owed = sections.Handoffs.filter((h) => h.status === "Needs reply").length;
@@ -446,9 +467,9 @@ export default function Workspace(props: DashboardProps) {
     {
       title: "Bookings",
       icon: CalendarCheck2,
-      count: sections.Bookings.length,
+      count: sections.Bookings.filter((row) => row.status !== "Cancelled").length,
       tab: "Bookings",
-      caption: "Booked in chat",
+      caption: "Active chat bookings",
     },
   ];
   return (

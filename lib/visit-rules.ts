@@ -50,7 +50,7 @@ export const formSchema = z.object({
 });
 export type Details = z.infer<typeof formSchema>;
 export type Field = keyof Details;
-export type Draft = Partial<Details> & { confirm?: string };
+export type Draft = Partial<Details> & { confirm?: string; reschedule?: string };
 
 export function exclusion(text: string) {
   if (/\b(gas(?:[- ]powered)?|propane)\b/i.test(text) && !/not gas|non-gas/i.test(text))

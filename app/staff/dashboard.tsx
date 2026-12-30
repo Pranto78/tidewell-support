@@ -52,7 +52,8 @@ export default async function Dashboard({
   const [chats, handoffs, bookings, visits, traffic, orders] = await Promise.all([
     pool.query<Entry>(`SELECT c.id,c.updated_at AS updated,m.preview,m.messages,
       CASE WHEN h.chat IS NOT NULL THEN 'Handoff'
-        WHEN EXISTS(SELECT 1 FROM visits v WHERE v.chat=c.id) THEN 'Booked'
+        WHEN EXISTS(SELECT 1 FROM visits v WHERE v.chat=c.id AND v.cancelled_at IS NULL) THEN 'Booked'
+        WHEN EXISTS(SELECT 1 FROM visits v WHERE v.chat=c.id) THEN 'Cancelled'
         ELSE 'Chat' END AS status
       FROM conversations c
       LEFT JOIN handoffs h ON h.chat=c.id
@@ -64,14 +65,15 @@ export default async function Dashboard({
         CASE WHEN coalesce((c.state->>'needsReply')::boolean,true) THEN 'Needs reply' ELSE 'Replied' END AS status
       FROM handoffs h JOIN conversations c ON c.id=h.chat ORDER BY h.updated_at DESC`,
     ),
-    pool.query<Entry>(`SELECT chat AS id,id AS visit,created_at AS updated,customer,technician
+    pool.query<Entry>(`SELECT chat AS id,id AS visit,created_at AS updated,customer,technician,
+        CASE WHEN cancelled_at IS NOT NULL THEN 'Cancelled' WHEN reschedules>0 THEN 'Rescheduled' ELSE 'Scheduled' END AS status
       FROM visits WHERE chat IS NOT NULL ORDER BY visit_day,window_label`),
     pool.query<Day>(`SELECT to_char(d.day,'DD Mon') AS label,
       ARRAY[count(*) FILTER (WHERE window_label='08:00-12:00'),
         count(*) FILTER (WHERE window_label='12:00-16:00'),
         count(*) FILTER (WHERE window_label='16:00-19:00')]::int[] AS values
       FROM generate_series(date '2026-12-01',date '2026-12-31','1 day') AS d(day)
-      LEFT JOIN visits v ON v.visit_day=d.day::date GROUP BY d.day ORDER BY d.day`),
+      LEFT JOIN visits v ON v.visit_day=d.day::date AND v.cancelled_at IS NULL GROUP BY d.day ORDER BY d.day`),
     pool.query<Day>(`WITH days AS (
         SELECT (now() AT TIME ZONE 'UTC')::date - i AS day FROM generate_series(0,13) i
       ), events AS (

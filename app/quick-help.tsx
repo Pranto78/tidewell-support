@@ -396,7 +396,14 @@ export default function QuickHelp() {
                 <Reply
                   message={item}
                   key={i}
-                  onPick={busy || staff ? undefined : (label) => send(choiceMessage(label))}
+                  onPick={
+                    busy ||
+                    staff ||
+                    (i !== messages.length - 1 &&
+                      (item.source === "Verified order" || item.body.includes("› Keep my visit")))
+                      ? undefined
+                      : (label) => send(choiceMessage(label))
+                  }
                 />
               ))}
               {pending ? (
@@ -418,24 +425,42 @@ export default function QuickHelp() {
                     <div className={styles.review}>
                       <button
                         disabled={busy}
-                        onClick={() => send("Confirm booking", { confirmation: draft.confirm })}
+                        onClick={() =>
+                          send(draft.reschedule ? "Confirm new time" : "Confirm booking", {
+                            confirmation: draft.confirm,
+                          })
+                        }
                       >
-                        <CalendarCheck2 size={17} /> Confirm booking
+                        <CalendarCheck2 size={17} />{" "}
+                        {draft.reschedule ? "Confirm new time" : "Confirm booking"}
                       </button>
                       <button disabled={busy} onClick={() => setEditing(true)}>
                         Edit
                       </button>
-                      <button disabled={busy} onClick={() => send("Cancel")}>
-                        Cancel
+                      <button
+                        disabled={busy}
+                        onClick={() => send(draft.reschedule ? "Keep my visit" : "Cancel")}
+                      >
+                        {draft.reschedule ? "Keep my visit" : "Cancel"}
                       </button>
                     </div>
                   ) : (
                     <VisitForm
-                      key={current}
+                      key={draft.reschedule ?? current}
                       draft={draft}
                       busy={busy}
-                      onCheck={(details) => send("Check my visit details", { details })}
-                      onCancel={() => send("Cancel")}
+                      onCheck={(details) =>
+                        draft.reschedule
+                          ? send("Review my new time", {
+                              reschedule: {
+                                token: draft.reschedule,
+                                day: details.day,
+                                window: details.window,
+                              },
+                            })
+                          : send("Check my visit details", { details })
+                      }
+                      onCancel={() => send(draft.reschedule ? "Keep my visit" : "Cancel")}
                     />
                   ))}
               </div>

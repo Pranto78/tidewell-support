@@ -294,6 +294,103 @@ async function checkTracking(pool: Pool) {
     ]);
     assert.doesNotMatch((await ask({ message: "1234" }, stale)).reply, leak);
     console.log("PASS separate new booking tracking check");
+
+    const check = (from: typeof booked, message: string) => ask({ message }, from);
+    const currentVisit = async () => {
+      const { rows } = await pool.query(
+        "SELECT visit_day::text AS day, window_label, customer, reschedules, cancelled_at FROM visits WHERE chat=$1",
+        [booked.chat],
+      );
+      assert.equal(rows.length, 1, "Changing a visit must not create a second row");
+      return rows[0];
+    };
+    assert.doesNotMatch(found.reply, /Change my visit|Cancel my visit/);
+    const foreign = await check(found, "Reschedule my visit");
+    assert.equal(foreign.draft, undefined);
+    assert.doesNotMatch(foreign.reply, /Demo Customer|Sample Road|1234/);
+    const verifyVisit = () => ask({ message: id + " 1234" }, { token: booked.token });
+    const expired = await verifyVisit();
+    await pool.query("UPDATE conversations SET state=jsonb_set(state,'{managed,expires}', '0') WHERE id=$1", [
+      expired.chat,
+    ]);
+    const timedOut = await check(expired, "Change my visit");
+    assert.equal(timedOut.draft, undefined);
+    assert.match(timedOut.reply, /last four phone digits/);
+    const verified = await verifyVisit();
+    assert.match(verified.reply, /› Change my visit\n› Cancel my visit/);
+    const edit = await check(verified, "Reschedule my visit");
+    assert.equal(edit.draft?.name, visit.details!.name);
+    assert.equal(edit.draft?.phone, visit.details!.phone);
+    assert.equal(edit.draft?.fault, visit.details!.fault);
+    assert.equal(edit.draft?.day, "2026-12-03");
+    assert.ok(edit.draft?.reschedule);
+    assert.equal((await openChat(pool, edit.token, edit.chat))?.draft, undefined);
+    const submit = (from: typeof edit, day: string) =>
+      ask(
+        {
+          message: "Review my new time",
+          reschedule: { day, window: "12:00-16:00", token: from.draft!.reschedule! },
+        },
+        from,
+      );
+    const forged = await ask(
+      {
+        message: "Review my new time",
+        reschedule: { day: "2026-12-09", window: "12:00-16:00", token: edit.draft.reschedule },
+      },
+      found,
+    );
+    assert.equal(forged.draft, undefined);
+    const closed = await submit(edit, "2026-12-25");
+    assert.match(closed.reply, /unavailable/i);
+    const reviewTime = await submit(closed, "2026-12-09");
+    assert.ok(reviewTime.draft?.confirm);
+    assert.equal((await currentVisit()).day, "2026-12-03");
+    const concurrent = await check(await verifyVisit(), "Change my visit");
+    const commit = (from: typeof edit) =>
+      ask({ message: "Confirm new time", confirmation: from.draft!.confirm }, from);
+    assert.match((await commit(reviewTime)).reply, /rescheduled/i);
+    assert.match((await submit(concurrent, "2026-12-10")).reply, /changed/i);
+    const moved = await currentVisit();
+    assert.equal(moved.day, "2026-12-09");
+    assert.equal(moved.customer.reference, id);
+    assert.equal(moved.customer.day, moved.day);
+    assert.equal(moved.customer.window, moved.window_label);
+    assert.equal(moved.customer.phone, visit.details!.phone);
+    assert.equal(moved.reschedules, 1);
+    const again = await verifyVisit();
+    assert.match(again.reply, /9 December/);
+    await commit(await submit(await check(again, "Change my visit"), "2026-12-10"));
+    assert.match((await check(await verifyVisit(), "Change my visit")).reply, /twice/i);
+    assert.equal((await currentVisit()).reschedules, 2);
+
+    const cancel = await check(await verifyVisit(), "Cancel my visit");
+    assert.match(cancel.reply, /Yes, cancel visit/);
+    assert.match((await check(cancel, "Keep my visit")).reply, /unchanged/);
+    const intent = await check(await check(await verifyVisit(), "Cancel my visit"), "Yes, cancel visit");
+    assert.match(intent.reply, /order ID/);
+    assert.match((await check(intent, otherId)).reply, /doesn.t match/);
+    assert.equal((await currentVisit()).cancelled_at, null);
+    const cancelled = await check(intent, id);
+    assert.match(cancelled.reply, /cancelled.*book another/i);
+    assert.ok((await currentVisit()).cancelled_at);
+    const replacement = await ask({
+      ...visit,
+      details: { ...visit.details!, day: "2026-12-10", window: "12:00-16:00" },
+    });
+    const replacementBooked = await check(replacement, "Confirm booking");
+    assert.match(replacementBooked.reply, /is booked/i);
+    const {
+      rows: [reused],
+    } = await pool.query(
+      "SELECT a.technician=b.technician AND a.place=b.place AS reused FROM visits a JOIN visits b ON b.chat=$2 WHERE a.chat=$1",
+      [booked.chat, replacement.chat],
+    );
+    assert.ok(reused.reused, "Cancellation releases the original technician slot");
+    assert.match((await verifyVisit()).reply, /Status · Cancelled/);
+    assert.match((await check(other, otherId + " 1234")).reply, /Status · Scheduled/);
+    assert.equal((await listChats(pool, booked.token)).find((c) => c.id === booked.chat)?.booked, false);
+    console.log("PASS same-browser rescheduling, stale forms, cancellation and history");
   } finally {
     await pool.query("DELETE FROM conversations WHERE id=ANY($1::uuid[])", [ids]);
   }

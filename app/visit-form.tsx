@@ -132,6 +132,7 @@ export default function VisitForm({
       name: field,
       value: values[field],
       required: true,
+      disabled: !!draft.reschedule && field !== "day" && field !== "window",
       "aria-invalid": !!shown(field),
       "aria-describedby": shown(field) ? id + field + "-error" : undefined,
       onChange: (e: { target: { value: string } }) => change(field, e.target.value),
@@ -144,7 +145,9 @@ export default function VisitForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const first = order.find((field) => errors[field]);
+    const first = order.find(
+      (field) => errors[field] && (!draft.reschedule || field === "day" || field === "window"),
+    );
     if (first) {
       setTouched(Object.fromEntries(order.map((field) => [field, true])));
       document.getElementById(id + first)?.focus();
@@ -153,14 +156,8 @@ export default function VisitForm({
     onCheck({ ...values, area: known ?? values.area });
   }
 
-  return (
-    <form className={styles.form} onSubmit={submit} noValidate aria-label="Repair visit">
-      <strong>
-        <CalendarCheck2 size={19} /> Repair visit
-      </strong>
-      <button type="button" className={styles.cancel} onClick={onCancel} disabled={busy}>
-        Cancel
-      </button>
+  const details = (
+    <>
       <FieldBox {...box("name", "Full name")}>
         <input {...input("name")} autoComplete="name" maxLength={90} />
       </FieldBox>
@@ -230,6 +227,17 @@ export default function VisitForm({
       <FieldBox {...box("fault", "What’s wrong?")} wide>
         <input {...input("fault")} maxLength={300} placeholder="e.g. It won’t drain" />
       </FieldBox>
+    </>
+  );
+  return (
+    <form className={styles.form} onSubmit={submit} noValidate aria-label="Repair visit">
+      <strong>
+        <CalendarCheck2 size={19} /> {draft.reschedule ? "Change visit" : "Repair visit"}
+      </strong>
+      <button type="button" className={styles.cancel} onClick={onCancel} disabled={busy}>
+        {draft.reschedule ? "Keep my visit" : "Cancel"}
+      </button>
+      {!draft.reschedule && details}
       <FieldBox {...box("day", "Date in December 2026")}>
         <input
           {...input("day")}
@@ -272,8 +280,14 @@ export default function VisitForm({
         ))}
       </div>
       <button className={`${styles.check} ${styles.wide}`} disabled={busy}>
-        Review my visit <ArrowRight size={17} />
+        {draft.reschedule ? "Review new time" : "Review my visit"} <ArrowRight size={17} />
       </button>
+      {draft.reschedule && (
+        <>
+          <p className={styles.locked}>Existing visit details · Read only</p>
+          {details}
+        </>
+      )}
     </form>
   );
 }

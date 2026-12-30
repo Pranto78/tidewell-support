@@ -35,6 +35,8 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 - Start with “Hi”, then ask “What types of products are there?” and “What about brands?” Check that the assistant explains the repair service without creating a handoff.
 - Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. A name, email or browser cookie never replaces the ID and last four phone digits. If an order has no phone, ask the office for help. A pending ID expires after five minutes. On reopening a chat, tracking results are hidden.
 - Choose **Book a repair**, fill in the form and click **Review my visit**. Check the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should show an error beside the visit window and offer other times. The confirmation gives an order ID such as TW-2001. Start a new chat, choose **Order status** and enter that ID with the last four phone digits to track it. Choosing **Other** and typing a neighbourhood outside the service area should also show an error.
+- After tracking a scheduled visit in the browser that booked it, choose **Change my visit**. Pick a different date or time, click **Review new time**, then **Confirm new time**. The original place stays reserved until confirmation. The order ID stays the same. After two changes, contact the office.
+- To cancel a verified visit, choose **Cancel my visit**, **Yes, cancel visit**, then re-enter its order ID. **Keep my visit** exits without a change. Staff can filter **Bookings** by status. Cancelled visits stay visible and release their places. Imported orders and visits from a different browser require office assistance for changes.
 - Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation. Reply from the handoff. Within about 8 seconds the customer’s chat list shows a red badge, and the reply appears in that chat. The assistant then stays quiet until the customer chooses **Back to the assistant**.
 - The demo stores transcripts. Use fictional details. There are no outgoing messages, actual technician dispatches or payments.
 
@@ -42,7 +44,7 @@ Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhos
 
 In **Staff → AI Config**, choose GPT-OSS 120B or 20B. Both support [strict structured output](https://console.groq.com/docs/structured-outputs). Save with the key field blank to keep your current key. Enter a Groq key to replace it or choose **Remove saved key** to return to the server’s `GROQ_API_KEY`. The app checks new keys against Groq’s model list and stores them encrypted. Re-enter a saved key after rotating `SESSION_SECRET`.
 
-The assistant retries a rejected or rate-limited saved key once with the environment key. [Groq limits](https://console.groq.com/docs/rate-limits) apply across an organization, so two keys can share a quota. The demo budget still applies. Existing installations need the `ai_config` table at the end of `scripts/schema.sql` in each database.
+The assistant retries a rejected or rate-limited saved key once with the environment key. [Groq limits](https://console.groq.com/docs/rate-limits) apply across an organization, so two keys can share a quota. The demo budget still applies. Existing installations can apply the idempotent `scripts/schema.sql` in each database before updating. This includes the AI settings table and an index that reserves technician capacity only for active visits.
 
 ## Verify
 
@@ -50,7 +52,7 @@ The assistant retries a rejected or rate-limited saved key once with the environ
 | --- | --- |
 | `npm test` | Offline API, retrieval, conversation, booking, safety and authentication tests |
 | `npm run check:data` | Local CSV totals and status normalization |
-| `npm run evals` | 23 scripted conversations plus separate checks for simultaneous bookings, order tracking, browser privacy and staff replies |
+| `npm run evals` | 23 scripted conversations plus separate checks for simultaneous bookings, tracking, rescheduling, cancellation, browser privacy and staff replies |
 | `npm run evals -- 4` | One scenario by number |
 | `npm run lint` and `npm run build` | Lint, type checks and production build |
 

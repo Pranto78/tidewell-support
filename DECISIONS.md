@@ -8,6 +8,8 @@
 
 **Scheduling.** Today is 1 December 2026. Self-service covers 2–31 December. Staff handle same-day requests, uncertain warranty eligibility and dates beyond that calendar. The brief lacks a business time zone and national holiday jurisdiction. TW-1069 provisionally occupies a compatible technician’s place. The booking form reads its neighbourhoods from the service-area document and shows unavailable dates and windows before the customer submits. The server repeats every check. A customer reviews the fee and window before confirmation. A database constraint enforces two jobs per technician per window.
 
+**Visit changes.** A verified ID and phone suffix authorize changes for five minutes in the original browser. Staff handle imported visits, lost cookies and third reschedules. Each edit checks ownership, version and availability again before moving the original reservation. Cancellation requires an explicit decision and matching ID. The app explains the 24-hour fee policy. The demo has no local clock or payment processor, so any fee assessment stays with staff.
+
 **Refunds.** All requests reach staff. The queue flags them for manager review, including amounts over $150. The export lacks fee breakdowns and reliable completion dates. Automating refunds would risk including excluded fees. No approval is promised.
 
 **Limits in code.** `lib/scope.ts` turns away items outside the published repair list and refuses questions about company finances, staff, other customers or system access before the model runs. The model classifies wording the rules miss, and code writes both replies. Internal files are never imported, retrieval excludes them, and model answers are checked for internal terms.

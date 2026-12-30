@@ -7,12 +7,15 @@ import { forgetChat, listChats, openChat } from "@/lib/chats";
 import { db } from "@/lib/db";
 import { formSchema } from "@/lib/visit-rules";
 
-const requestBody = z.object({
-  message: z.string().trim().min(1).max(1000),
-  details: formSchema.optional(),
-  confirmation: z.uuid().optional(),
-  chat: z.uuid().optional(),
-});
+const requestBody = z
+  .object({
+    message: z.string().trim().min(1).max(1000),
+    details: formSchema.optional(),
+    confirmation: z.uuid().optional(),
+    reschedule: formSchema.pick({ day: true, window: true }).extend({ token: z.uuid() }).strict().optional(),
+    chat: z.uuid().optional(),
+  })
+  .refine((data) => !data.reschedule || (!data.details && !data.confirmation));
 const secure = process.env.NODE_ENV === "production";
 const name = secure ? "__Host-tidewell-chat" : "tidewell-chat";
 const options = { path: "/", httpOnly: true, secure, sameSite: "strict", maxAge: 30 * 24 * 3600 } as const;
@@ -67,6 +70,7 @@ export async function POST(request: NextRequest) {
       },
       { status: 400 },
     );
+  if (input.data.reschedule) input.data.message = "Review my new time";
   if (input.data.details) input.data.message = "Check this visit — " + describe(input.data.details);
   try {
     const ip = process.env.VERCEL ? request.headers.get("x-real-ip") || "unknown" : "local";

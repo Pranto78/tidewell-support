@@ -837,3 +837,22 @@
     padding-block: 10px;
   }
 }
+
+.form input:disabled,
+.form select:disabled {
+  background: #f3f6f4;
+  color: #48605a;
+  cursor: default;
+  opacity: 1;
+  -webkit-text-fill-color: #48605a;
+}
+
+.locked {
+  grid-column: 1/-1;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--muted);
+}

@@ -40,9 +40,15 @@ CREATE TABLE IF NOT EXISTS visits (
   technician text NOT NULL, visit_day date NOT NULL, window_label text NOT NULL,
   place smallint NOT NULL CHECK (place IN (1,2)),
   customer jsonb, created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(technician,visit_day,window_label,place),
   CHECK ((order_id IS NULL) <> (chat IS NULL))
 );
+-- Keep cancelled visits for staff without occupying a technician's slot.
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS reschedules smallint NOT NULL DEFAULT 0 CHECK (reschedules BETWEEN 0 AND 2);
+CREATE UNIQUE INDEX IF NOT EXISTS active_visit_slot ON visits(technician,visit_day,window_label,place)
+  WHERE cancelled_at IS NULL;
+ALTER TABLE visits DROP CONSTRAINT IF EXISTS visits_technician_visit_day_window_label_place_key;
+
 CREATE TABLE IF NOT EXISTS request_limits (
   bucket text PRIMARY KEY, since timestamptz NOT NULL DEFAULT now(), hits int NOT NULL DEFAULT 1
 );

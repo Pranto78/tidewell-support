@@ -919,7 +919,7 @@
   .sidebar nav a {
     width: 20%;
     min-width: 0;
-    font-size: clamp(0.60rem, 2.7vw, 0.72rem);
+    font-size: clamp(0.6rem, 2.7vw, 0.72rem);
   }
   .tools > div {
     width: 100%;
@@ -1007,4 +1007,23 @@
   .card {
     padding: 14px;
   }
+}
+
+.row[data-cancelled="true"] {
+  background: #fafafa;
+  transition: background-color 0.2s var(--curve);
+}
+.row[data-cancelled="true"] > span:not(:nth-child(2)) {
+  opacity: 0.64;
+}
+.row[data-cancelled="true"]:hover > span {
+  opacity: 1;
+}
+.badge[data-state="Cancelled"] {
+  background: #fceae6;
+  color: #a63e2d;
+}
+.badge[data-state="Rescheduled"] {
+  background: #eaf0ff;
+  color: #4057a8;
 }

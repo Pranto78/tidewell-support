@@ -7,6 +7,7 @@ import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } 
 import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
 import { asksTracking, emailPattern, lookup, orderPattern, privateInput, hiddenOrder } from "./lookup";
 import { acknowledges, greeting, smallTalk } from "./small-talk";
+import { changeVisit, type ManagedVisit, type NewTime } from "./visit-changes";
 import { answerWithDocs } from "./retrieval";
 import {
   asksAreas,
@@ -23,6 +24,7 @@ import {
 
 type State = {
   draft?: Draft;
+  managed?: ManagedVisit;
   order?: string;
   orderExpires?: number;
   /** The appliance we just asked about, so a plain "yes" can open the form. */
@@ -43,7 +45,7 @@ type Result = State & {
   unavailable?: boolean;
   tokens?: { input: number; output: number };
 };
-export type Input = { message: string; details?: Details; confirmation?: string };
+export type Input = { message: string; details?: Details; confirmation?: string; reschedule?: NewTime };
 const office = "(555) 010-0100";
 const contactPattern = /(?:\+?\d[\s().-]*){10,15}/;
 const safety = "operations/emergency-and-safety.md";
@@ -141,6 +143,10 @@ async function decide(
     input.message.replace(greeting, "").replace(/^[\s,.!?]+/, "") || input.message,
     state.offer,
   );
+  if (!details) {
+    const update = await changeVisit(client, chat, state.managed, { ...input, message });
+    if (update) return update;
+  }
   const urgent = immediate(details ? details.fault + " " + details.appliance : message);
   if (urgent) {
     if (details && urgent.source === safety && /^Turn off the water/.test(urgent.reply)) {
@@ -163,7 +169,7 @@ async function decide(
       history.at(-1)?.body.includes("Please confirm this visit")) ||
     input.confirmation
   ) {
-    if (state.booked && !state.draft?.confirm)
+    if (state.booked && !state.draft?.confirm && !input.confirmation)
       return { reply: "Your visit is already booked. No new booking was created.", booked: true };
     if (state.draft?.confirm && (!input.confirmation || input.confirmation === state.draft.confirm))
       return booking(client, chat, state.draft, true);
@@ -208,6 +214,7 @@ async function decide(
       message,
       (state.orderExpires ?? 0) > Date.now() ? state.order : undefined,
       state.failures,
+      chat,
     )),
   });
   if (
@@ -380,7 +387,8 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
     let chat;
     if (browser && chatId) {
       const { rows } = await client.query(
-        "SELECT id,state FROM conversations WHERE id=$1 AND guest_hash=$2 FOR UPDATE",
+        `SELECT id,state, EXISTS (SELECT 1 FROM visits WHERE chat=$1 AND cancelled_at IS NULL) AS booked
+         FROM conversations WHERE id=$1 AND guest_hash=$2 FOR UPDATE`,
         [chatId, browserHash(token)],
       );
       chat = rows[0];
@@ -399,7 +407,11 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
     const history = rows.reverse();
     // The visit form keeps working while staff are in the chat.
     const visitStep =
-      input.details || input.confirmation || (chat.state.draft && /^cancel[.! ]*$/i.test(input.message));
+      input.details ||
+      input.confirmation ||
+      input.reschedule ||
+      (chat.state.draft && /^cancel[.! ]*$/i.test(input.message));
+    chat.state.booked = !!chat.booked;
     const result =
       chat.state.staff && !visitStep
         ? withOffice(input.message, chat.state)
@@ -412,7 +424,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         ? input.message.replace(orderPattern, "[order]").replace(/\b\d{4}\b/g, "[digits]")
         : privateInput(input.message);
 
-    const booked = !!(rest.booked || chat.state.booked);
+    const booked = rest.booked ?? chat.state.booked;
     const staff = !!(rest.staff ?? chat.state.staff);
     const forStaff = !rest.reply;
     // A question in the middle of a booking keeps the visit form open.
@@ -468,7 +480,8 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       );
     await client.query("UPDATE conversations SET state=$1,updated_at=now() WHERE id=$2", [
       JSON.stringify({
-        draft,
+        draft: draft?.reschedule ? undefined : draft,
+        managed: rest.managed,
         order,
         orderExpires:
           order && order !== "waiting" ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,

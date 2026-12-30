@@ -16,9 +16,17 @@ export const asksTracking = (text: string) =>
 
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
-type Order = { id?: string; appliance?: string; status: string; day?: string; window_label?: string };
+type Order = {
+  visit?: string;
+  revision: number;
+  id?: string;
+  appliance?: string;
+  status: string;
+  day?: string;
+  window_label?: string;
+};
 
-function orderCard({ id, appliance, status, day, window_label }: Order) {
+function orderCard({ id, visit, appliance, status, day, window_label }: Order) {
   const scheduled = status === "scheduled" && day;
   return (
     [
@@ -29,7 +37,11 @@ function orderCard({ id, appliance, status, day, window_label }: Order) {
       ...(scheduled ? ["When · " + dayLabel(day) + ", " + window_label] : []),
       ...(status === "awaiting parts" ? ["We can arrange a visit once the part arrives."] : []),
     ].join("\n") +
-    buttons([...(scheduled ? ["Change my visit"] : []), "Track another order", "Ask the office"])
+    buttons([
+      ...(scheduled && visit ? ["Change my visit", "Cancel my visit"] : []),
+      "Track another order",
+      "Ask the office",
+    ])
   );
 }
 
@@ -52,7 +64,13 @@ const askForOrder =
   "To protect your privacy, I need your order ID (TW- followed by four digits) and the last four digits of the phone number on the order." +
   buttons(["I can’t find my order ID", "Ask the office"]);
 
-export async function lookup(client: PoolClient, message: string, pending?: string, failures = 0) {
+export async function lookup(
+  client: PoolClient,
+  message: string,
+  pending?: string,
+  failures = 0,
+  chat?: string,
+) {
   if (failures >= 3)
     return {
       reply:
@@ -105,12 +123,15 @@ export async function lookup(client: PoolClient, message: string, pending?: stri
   const {
     rows: [order],
   } = await client.query<Order>(
-    `SELECT NULL AS appliance, status, visit_day::text AS day, window_label FROM orders
+    `SELECT NULL AS appliance, status, visit_day::text AS day, window_label, NULL::uuid AS visit, 0 AS revision FROM orders
      WHERE id=$1 AND last_four=$2
      UNION ALL
-     SELECT customer->>'appliance', 'scheduled', visit_day::text, window_label FROM visits
+     SELECT customer->>'appliance', CASE WHEN v.cancelled_at IS NULL THEN 'scheduled' ELSE 'cancelled' END,
+       visit_day::text, window_label, CASE WHEN c.guest_hash=(SELECT guest_hash FROM conversations WHERE id=$3)
+       AND v.cancelled_at IS NULL THEN v.id END, v.reschedules
+     FROM visits v JOIN conversations c ON c.id=v.chat
      WHERE customer->>'reference'=$1 AND right(regexp_replace(customer->>'phone','\\D','','g'),4)=$2`,
-    [id, suffix],
+    [id, suffix, chat],
   );
   if (!order) {
     const last = failures >= 2;
@@ -124,5 +145,12 @@ export async function lookup(client: PoolClient, message: string, pending?: stri
     };
   }
   await client.query("DELETE FROM request_limits WHERE bucket=$1", [bucket]);
-  return { reply: orderCard({ ...order, id }), source: "Verified order", failures: 0 };
+  return {
+    reply: orderCard({ ...order, id }),
+    source: "Verified order",
+    failures: 0,
+    managed: order.visit
+      ? { id: order.visit, revision: order.revision, expires: Date.now() + 300_000 }
+      : undefined,
+  };
 }

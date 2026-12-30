@@ -59,10 +59,10 @@ export async function coverage(client: Queryable) {
 
 type Slot = { day: string; window: string; tech: string; place: number };
 
-async function freeSlots(client: Queryable, zone: Area["zone"], appliance: string) {
+export async function freeSlots(client: Queryable, zone: Area["zone"], appliance: string) {
   const { rows } = await client.query(
     `SELECT visit_day::text AS day, window_label, technician, place
-    FROM visits WHERE visit_day BETWEEN $1 AND $2`,
+    FROM visits WHERE cancelled_at IS NULL AND visit_day BETWEEN $1 AND $2`,
     [firstDay, lastDay],
   );
   const taken = new Set(rows.map((r) => [r.day, r.window_label, r.technician, r.place].join("/")));
