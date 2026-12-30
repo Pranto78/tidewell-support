@@ -1,19 +1,29 @@
 # Tidewell engineering decisions
 
-**Scope.** One Next.js service and one Neon project keep the app small. Guests can ask questions, verify an order and book a visit. Lena signs in to one staff inbox. A handoff records the conversation, reason and contact details when available. Lena replies from the handoff and the customer sees it in the same chat. The assistant stays quiet after that, except for safety emergencies. A private 30-day cookie links chats to one browser without a login, so anyone using that browser can read them. Customers can remove a chat from the list. Payment processing, outbound messaging and customer accounts are out of scope.
+## Why Next.js instead of FastAPI?
 
-**Knowledge.** Keyword search ranks 19 reviewed documents using synonyms, with more weight on the current question than earlier turns. Groq sees up to three results and can ask for missing details. A factual answer must cite a retrieved source. Rules handle greetings, emergencies, verification, bookings and common questions. Unsupported answers go to staff. If the main model is busy, a smaller one answers. If both fail, the customer gets buttons for what works without a model, including Ask the office. I excluded three internal files, the outdated price list and the discontinued service-area announcement. I removed two conflicting FAQ answers and hidden instructions in promotions. The March 2026 price list and warranty policy take precedence.
+Next.js route handlers let the chat and dashboard share TypeScript validation and deploy together on Vercel. A separate FastAPI backend would add another runtime and deployment. I’d reconsider it if we needed a Python model or an API shared by several products.
 
-**Order data.** Normalizing IDs and statuses, dropping the duplicate TW-1005 and taking the newest TW-1042 reduced 72 rows to 70 orders. Only scheduled visits consume capacity. Slash dates use month first. Every tracking request requires the order ID and last four phone digits, including new bookings starting at TW-2001. Staff handle missing phones. A browser cookie scopes chat history. Reopening the chat hides order cards. Internal notes, including the injected instruction on TW-1048, never enter the model. Inconsistent payments and totals are omitted because the app cannot authorize refunds.
+## Why keyword search instead of pgvector?
 
-**Scheduling.** Today is 1 December 2026. Self-service covers 2–31 December. Staff handle same-day requests, uncertain warranty eligibility and dates beyond that calendar. The brief lacks a business time zone and national holiday jurisdiction. TW-1069 provisionally occupies a compatible technician’s place. The booking form reads its neighbourhoods from the service-area document and shows unavailable dates and windows before the customer submits. The server repeats every check. A customer reviews the fee and window before confirmation. A database constraint enforces two jobs per technician per window.
+With 19 approved documents, I can inspect why [keyword search](lib/retrieval.ts) picked a source. It recognizes synonyms like “fridge” and “refrigerator” and sends up to three matches to Groq. This avoids generating and maintaining embeddings. If unfamiliar wording repeatedly causes misses, I’d test whether adding pgvector improves accuracy on those same questions.
 
-**Visit changes.** A verified ID and phone suffix authorize changes for five minutes in the original browser. Staff handle imported visits, lost cookies and third reschedules. Each edit checks ownership, version and availability again before moving the original reservation. Cancellation requires an explicit decision and matching ID. The app explains the 24-hour fee policy. The demo has no local clock or payment processor, so any fee assessment stays with staff.
+## Client data and privacy
 
-**Refunds.** Staff review requests because the export lacks fee breakdowns and reliable completion dates. The assistant explains the policy without promising approval. Early tests mistook “return the $40 I paid for the repair” for a booking. Payment reversals now take priority over bookings and prices. The model can also flag indirect requests. Tests verify the handoff record and check that no booking form opens.
+- **Documents.** I excluded internal files, outdated prices and an obsolete service announcement. Current pricing and warranty policies override conflicting FAQ answers. I stripped hidden promotional instructions and kept order notes out of prompts.
+- **Orders.** Normalizing IDs and statuses, dropping the duplicate TW-1005 and keeping the latest TW-1042 left 70 orders from 72 rows. I interpreted slash dates as month first and provisionally assigned a qualified technician to TW-1069.
+- **Verification.** Tracking requires the order ID and last four phone digits. Staff verify missing-phone cases manually, even though the policy allows email. Online changes also require the original browser.
 
-**Limits in code.** `lib/scope.ts` turns away items outside the published repair list and refuses questions about company finances, staff, other customers or system access before the model runs. The model classifies wording the rules miss, and code writes both replies. Internal files are never imported, retrieval excludes them, and model answers are checked for internal terms.
+## Scope and handoffs
 
-**Evidence and cost.** The initial run passed 17/20. It exposed missing estimate wording, an expired discount issue and a test that flagged the public office number. A product question initially retrieved booking rules, and a brand follow-up produced invalid JSON. Topic hints and a strict response schema fixed both cases. A later run passed 31/32 after one model failure. The latest passed 20/20 core conversations and 16/16 additional checks. Three Groq calls used 5,339 input and 234 output tokens. At the [model rates](https://console.groq.com/docs/model/openai/gpt-oss-120b) used for this estimate ($0.33 and $0.71 per million respectively), that is about $0.00193 total or **$0.000054 per conversation**. Most turns used rules. More model calls increase the cost, and hosting is excluded.
+The brief fixes today at 1 December 2026. Customers can book 2–31 December. PostgreSQL limits each technician to two jobs per window. Staff handle same-day visits, uncertain warranty claims and unanswered questions.
 
-**Two more days.** I would expand coverage of ambiguous follow-ups, agree on calendar and refund rules with Marta, and add individual staff accounts with MFA, retention controls and handoff resolution. The current login uses one seeded identity. The production deployment still needs a signed-in Vercel account.
+I routed refunds to staff because completion dates and fee breakdowns were unreliable. I skipped customer accounts, payments, email and SMS to focus on the four required chat tasks.
+
+## Testing and cost
+
+The first run passed 17/20. Later testing caught “return the $40 I paid” opening a booking form. The latest run passed 20/20 core and 16/16 extra cases. Three Groq calls used 5,339 input and 235 output tokens. At the [rates used](https://console.groq.com/docs/model/openai/gpt-oss-120b) ($0.33 and $0.71 per million respectively), that averages **$0.000054 per conversation** excluding hosting. Rules handled most turns.
+
+## With two more days
+
+I’d test more paraphrases, confirm scheduling and refund rules with Marta, and give each staff member a separate login.
