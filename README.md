@@ -1,48 +1,58 @@
 # Tidewell Support
 
-A Next.js and TypeScript starter for appliance repair support. Guests can use four reviewed quick answers through `POST /api/chat`. Staff access requires a seeded email and password.
+A Next.js and TypeScript support app for a fictional appliance repair company. Customers chat as guests. One staff member can read transcripts, review handoffs and see new bookings. All business dates use Tuesday 1 December 2026. Sessions and timestamps use real time.
 
-## Local setup
+## Start on a new machine
 
-Use Node.js 24 and npm. From the repository root run
+Use Node.js 24, npm, a Groq API key and PostgreSQL. In Neon, create two databases named `tidewell_prod` and `tidewell_eval`. Copy each pooled connection string from the Connect dialog.
+
+1. Clone this repository. Place the supplied `tidewell-data-pack/` at the repository root, beside `package.json`. The required inputs are `orders.csv` and `docs/`. The public repository excludes the original client export.
+2. Run `npm ci` and copy `.env.example` to `.env.local`. In PowerShell use `Copy-Item .env.example .env.local`.
+3. Fill in the values below. Keep the local file out of Git.
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | App database URL |
+| `EVAL_DATABASE_URL` | Separate URL ending in `/tidewell_eval` before the query string |
+| `GROQ_API_KEY` | Server-side API key |
+| `AI_MODEL` | `openai/gpt-oss-120b` |
+| `SESSION_SECRET` | 32 random bytes encoded as 64 hexadecimal characters |
+| `STAFF_EMAIL` | One staff login identifier. No email is sent. |
+| `STAFF_PASSWORD` | Unique random password, 16–128 characters |
+
+Generate the secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Then run
 
 ```sh
-npm ci
+npm run seed
+npm run seed:staff
 npm run dev
 ```
 
-Open [customer support](http://localhost:3000). Quick answers run without a database or API keys.
+Open [customer chat](http://localhost:3000/) and [staff sign-in](http://localhost:3000/staff). The staff credentials are needed only when seeding. Store them in a password manager. To intentionally change them, edit the local values and run `npm run seed:staff -- --rotate`. A change revokes active sessions.
 
-## Staff access
+## Try the workflow
 
-1. For a new checkout, copy `.env.example` to `.env.local`. Set `DATABASE_URL` to the Neon app connection string.
-2. Set `STAFF_EMAIL` to the login identifier and `STAFF_PASSWORD` to a unique, randomly generated password of 16–128 characters. Use a separate 64-character hex value for `SESSION_SECRET`. Generate it with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-3. Run `npm run seed:staff` once, restart the dev server and open [staff sign-in](http://localhost:3000/staff). There is one staff account and no public registration. The email is an identifier only. No mail is sent.
+- Ask how much a visit costs in Pinecrest. Try an order from the supplied export with its last four phone digits. Use the order email only for a row with no phone.
+- Choose **Book a repair**, fill in the form and check availability. Review the fees and click **Confirm booking** to reserve a place. A dishwasher in Fenwick on 7 December in the morning should offer other windows.
+- Choose **Ask the office** and provide a callback number or email. Open the staff inbox and use **Refresh** to see new activity. Select a handoff or booking to see the full conversation.
+- The demo stores transcripts. Use fictional details. There are no outgoing messages, actual technician dispatches or payments.
 
-The seed command checks existing credentials. To replace them, update the local values and run `npm run seed:staff -- --rotate`. A change revokes existing sessions. Store the login in a password manager. The two staff credentials are needed only for seeding and can be removed from the local environment after setup.
+## Verify
 
-The app checks a salted scrypt hash in Postgres. The staff login allows 10 attempts per minute across the single account. Sessions expire after 30 minutes of inactivity or eight hours total. Signing out revokes the server session. Production requires HTTPS. Each future staff data endpoint must check the session on the server.
-
-## Checks
-
-- `npm test` runs quick-answer and staff authentication tests without a database.
-- `npm run lint` checks source files.
-- `npm run build` builds the production app and checks types.
-- `npm run check:data` verifies order counts and status normalization locally. Place the supplied folder at `tidewell-data-pack/` next to `package.json` for this command. It reads the CSV without writing to a database.
-
-## Project structure
-
-| Path | Purpose |
+| Command | What it checks |
 | --- | --- |
-| `app/` | Customer UI, staff page and chat route |
-| `lib/` | Reviewed answers, order normalization, database access and staff sessions |
-| `scripts/` | Local data validation and staff seeding |
-| `evals/` | Starter API tests |
+| `npm test` | Offline API, booking, safety and authentication tests |
+| `npm run check:data` | Local CSV totals and status normalization |
+| `npm run evals` | 20 scripted conversations plus a separate simultaneous booking check |
+| `npm run evals -- 4` | One scenario by number |
+| `npm run lint` and `npm run build` | Lint, type checks and production build |
 
-## Configuration and next steps
+The evaluation runner checks the connected database name, imports the supplied fixtures, calls the same server function used by chat, checks replies and database effects, and removes its own chats. It needs a working Groq key. It exits unsuccessfully if a check fails. Test cases and expectations are in [evals/run.ts](evals/run.ts).
 
-Keep the supplied files and `.env.local` outside version control. Keep `EVAL_DATABASE_URL`, `STAFF_EMAIL` and `STAFF_PASSWORD` out of deployment settings.
+The latest full local run passed **20/20** and the concurrent booking check. Three turns used Groq. Other turns used reviewed answers or application rules. Real model results can vary. See [DECISIONS.md](DECISIONS.md) for the initial failures, assumptions and cost estimate.
 
-For Vercel, import the repository with the Next.js preset and use the repository root. Set `DATABASE_URL` and `SESSION_SECRET` in the production environment. Keep preview deployments isolated from the production database.
+## Deploy
 
-Free-text AI chat, persistent order lookup, bookings, staff inbox data, handoffs and the full conversation evaluation suite are still pending.
+Import this repository into Vercel using the Next.js preset and repository root. Seed the target app database locally before testing the deployment. Add only `DATABASE_URL`, `SESSION_SECRET`, `GROQ_API_KEY` and `AI_MODEL` to the production environment. Keep preview builds isolated from production. Use HTTPS for staff sign-in. Test both pages in a private browser and deliver access details privately.
+
+Staff sessions expire after 30 minutes of inactivity or eight hours total. The app limits staff sign-in to ten attempts per minute for the single account and chat to 20 submissions per minute per visitor IP on Vercel. Each database has a 300-call model allowance for this demo. When calls fail or the allowance is exhausted, the office receives a handoff. Check the provider quota before review.
