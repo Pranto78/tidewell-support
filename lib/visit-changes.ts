@@ -26,15 +26,29 @@ const fee = "Changes are free at least 24 hours ahead. Later changes cost $35.";
 const keep = "Your current visit is unchanged.";
 const timeLabel = (slot: Time) => dayLabel(slot.day) + ", " + slot.window;
 
+/** Recognize a request to start cancellation, never confirmation or permission to cancel. */
+export function asksToCancel(text: string) {
+  if (
+    /\b(?:don['’]?t|do not|not to|never|instead of|avoid|fees?|charges?|costs?|policy|penalt\w*|how much|how (?:late|long|soon)|deadline|what if|what happens|refund\w*|reschedule|without)\b/i.test(
+      text,
+    )
+  )
+    return false;
+  return (
+    /\b(?:cancel(?:l?ing|l?ation)?|call off)\b/i.test(text) &&
+    /\b(?:booking|visit|appointment|order|repair|technician|TW[ -]?\d{4})\b/i.test(text)
+  );
+}
+
 export async function changeVisit(
   client: PoolClient,
   chat: string,
   managed: ManagedVisit | undefined,
-  input: { message: string; reschedule?: NewTime; confirmation?: string },
+  input: { message?: string; reschedule?: NewTime; confirmation?: string; reviewCancellation?: boolean },
 ): Promise<Result | undefined> {
-  const text = input.message.trim();
+  const text = input.message?.trim() ?? "";
   const change =
-    /^(?:(?:can i|please|i want to|i need to) )?(reschedule|change|move|cancel) (?:my |the |this )?(?:visit|appointment|order|booking)[?.! ]*$/i.exec(
+    /^(?:(?:can i|please|i want to|i need to) )?(?:reschedule|change|move) (?:my |the |this )?(?:visit|appointment|order|booking)[?.! ]*$/i.test(
       text,
     );
   const yes =
@@ -44,7 +58,8 @@ export async function changeVisit(
   if (managed && /^(?:keep my visit|discard changes|no|never ?mind|cancel)[.! ]*$/i.test(text))
     return { reply: keep };
   const confirmation = managed?.review && (input.confirmation || /^confirm (?:new time|change)$/i.test(text));
-  if (!change && !yes && !reference && !confirmation && !input.reschedule) return;
+  if (!change && !input.reviewCancellation && !yes && !reference && !confirmation && !input.reschedule)
+    return;
   if (!managed || managed.expires <= Date.now()) return verify;
 
   // Lock the original row and recheck browser ownership and version before every action.
@@ -73,7 +88,7 @@ export async function changeVisit(
   if (!parsed.success) return { reply: "The office can help update this visit.", reason: "Service change" };
   const original = { ...parsed.data, day: visit.day, window: visit.window };
   const base = { id: managed.id, revision: managed.revision, expires: managed.expires };
-  if (change?.[1].toLowerCase() === "cancel")
+  if (input.reviewCancellation)
     return {
       reply:
         "Cancel your " +

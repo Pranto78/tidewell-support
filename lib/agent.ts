@@ -17,7 +17,7 @@ import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } 
 import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
 import { asksTracking, emailPattern, lookup, orderPattern, privateInput, hiddenOrder } from "./lookup";
 import { acknowledges, greeting, isSmallTalk } from "./small-talk";
-import { changeVisit, type ManagedVisit, type NewTime } from "./visit-changes";
+import { asksToCancel, changeVisit, type ManagedVisit, type NewTime } from "./visit-changes";
 import { answerWithDocs } from "./retrieval";
 import {
   asksAreas,
@@ -38,6 +38,7 @@ type State = {
   managed?: ManagedVisit;
   order?: string;
   orderExpires?: number;
+  pendingCancellation?: boolean;
   /** The appliance we just asked about, so a plain "yes" can open the form. */
   offer?: string;
   failures?: number;
@@ -198,7 +199,7 @@ function escalation(text: string): Result | undefined {
     };
   if (asksInternal(text)) return internalReply;
   if (
-    /cancel (my|the|an)|reschedule (my|the|an)|move my (visit|appointment)|join (the )?(tidewell )?care/i.test(
+    /reschedule (my|the|an)|move my (visit|appointment)|(?:join|cancel) (?:my |the )?(?:tidewell )?care/i.test(
       text,
     )
   )
@@ -295,22 +296,26 @@ async function decide(
     )
   )
     return { reply: electricalInjury.reply, source: safety };
-  const findOrder = async () => ({
-    draft: state.draft,
-    ...(await lookup(
-      client,
-      message,
-      (state.orderExpires ?? 0) > Date.now() ? state.order : undefined,
-      state.failures,
-      chat,
-    )),
-  });
-  if (
-    orderPattern.test(message) ||
-    (state.order && (/\d{4}/.test(message) || emailPattern.test(message))) ||
-    asksTracking(message)
-  )
-    return findOrder();
+  const pending = (state.orderExpires ?? 0) > Date.now() ? state.order : undefined;
+  const findOrder = async (cancelling = false): Promise<Result> => {
+    // An explicit ID always needs its own proof, even if a different visit was verified earlier.
+    let managed = cancelling && !orderPattern.test(message) ? state.managed : undefined;
+    if (!managed || managed.expires <= Date.now()) {
+      const found = await lookup(client, message, pending, state.failures, chat, cancelling);
+      if (!cancelling || !found.managed)
+        return { draft: state.draft, ...found, pendingCancellation: cancelling && !!found.order };
+      managed = found.managed;
+    }
+    const review = await changeVisit(client, chat, managed, { reviewCancellation: true });
+    if (!review) throw new Error("Missing cancellation review");
+    return { ...review, source: "Verified order", failures: 0 };
+  };
+  if (asksToCancel(message)) return findOrder(true);
+  if (orderPattern.test(message) || (state.order && (/\d{4}/.test(message) || emailPattern.test(message))))
+    return findOrder(
+      !!pending && state.pendingCancellation && !/\b(?:track|status|another order)\b/i.test(message),
+    );
+  if (asksTracking(message)) return findOrder();
   const question = applianceQuestion(message);
   if (question && state.draft) {
     const { offer = "" } = question;
@@ -528,6 +533,7 @@ async function decide(
   if (action === "unsupported") return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
   if (action === "private") return { ...internalReply, tokens };
   if (action === "order") return { ...(await findOrder()), tokens };
+  if (action === "cancel_visit") return { ...(await findOrder(true)), tokens };
   if (action === "clarify") return { ...state, reply: answer, tokens };
   if (action === "repair_help") {
     const offer = simpleChecks(message, recent)?.offer;
@@ -653,7 +659,8 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       draftMessageId: draft && !showsVisit ? chat.state.draftMessageId : undefined,
       managed: rest.managed,
       order,
-      orderExpires: order && order !== "waiting" ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,
+      orderExpires: order ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,
+      pendingCancellation: rest.pendingCancellation || undefined,
       offer: rest.offer,
       failures: failures ?? chat.state.failures,
       booked,

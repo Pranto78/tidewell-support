@@ -63,6 +63,10 @@ const askForProof =
 const askForOrder =
   "To protect your privacy, I need your order ID (TW- followed by four digits) and the last four digits of the phone number on the order." +
   buttons(["I can’t find my order ID", "Ask the office"]);
+const askToCancel =
+  "I can help you cancel a repair visit. In the browser you booked with, send your order ID (TW- followed by four digits) and the last four digits of your phone number.\n" +
+  "You’ll see the visit and cancellation terms first. To finish, choose “Yes, cancel visit” and re-enter the order ID. Nothing has been cancelled yet." +
+  buttons(["I can’t find my order ID", "Ask the office"]);
 
 export async function lookup(
   client: PoolClient,
@@ -70,6 +74,7 @@ export async function lookup(
   pending?: string,
   failures = 0,
   chat?: string,
+  cancelling = false,
 ) {
   if (failures >= 3)
     return {
@@ -94,7 +99,7 @@ export async function lookup(
     };
   const id = match ? "TW-" + match[1] : pending;
   if (!id || id === "waiting" || (!match && asksTracking(message)))
-    return { reply: askForOrder, order: "waiting", failures };
+    return { reply: cancelling ? askToCancel : askForOrder, order: "waiting", failures };
   // Never treat a second order ID, email address, or an incidental year as phone proof.
   const proof = match ? message.slice(match.index! + match[0].length).trim() : message.trim();
   const digits = proof.match(
@@ -145,6 +150,16 @@ export async function lookup(
     };
   }
   await client.query("DELETE FROM request_limits WHERE bucket=$1", [bucket]);
+  if (cancelling && !order.visit)
+    return {
+      reply:
+        (order.status === "cancelled"
+          ? "This visit is already cancelled."
+          : "I can’t cancel this order here. Use the browser you booked with or ask the office for help.") +
+        buttons(["Ask the office"]),
+      source: "Verified order",
+      failures: 0,
+    };
   return {
     reply: orderCard({ ...order, id }),
     source: "Verified order",

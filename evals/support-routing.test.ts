@@ -289,6 +289,44 @@ test("ordinary FAQs use the retrieved text and keep the original visit confirmat
   assert.equal(chat.calls(), 1);
 });
 
+test("new-chat cancellation requests start verification without offering another repair", async () => {
+  for (const message of [
+    "I need cancel booking repair",
+    "I need to cancel a booking",
+    "Can you cancel my dishwasher appointment?",
+    "Please call off the repair visit",
+    "Cancel my visit",
+  ]) {
+    const chat = conversation();
+    const start = await chat.ask(message);
+    assert.match(start.reply, /cancel.*order ID.*last four digits/i, message);
+    assert.doesNotMatch(start.reply, /book a repair|available repair visits|passed this/i);
+    assert.equal(start.draft, undefined);
+    assert.match((await chat.ask("TW-1001")).reply, /last four digits/i);
+    assert.match((await chat.ask("0000")).reply, /couldn’t verify/i);
+    assert.doesNotMatch((await chat.ask("6789")).reply, /Yes, cancel visit|has been cancelled/i);
+    assert.equal(chat.calls(), 0);
+    assert.equal(chat.visits(), 0);
+    assert.deepEqual(chat.handoffs, []);
+  }
+});
+
+test("indirect cancellations require verification and a fee question stays informational", async (t) => {
+  model(
+    t,
+    { action: "cancel_visit", answer: "I've cancelled it." },
+    { action: "answer", source: "1", answer: "The timing of your request affects the fee." },
+  );
+  const chat = conversation(true);
+  const start = await chat.ask("I no longer need the person coming out tomorrow.");
+  assert.match(start.reply, /order ID.*last four digits/);
+  assert.doesNotMatch(start.reply, /I've cancelled it/);
+  const fee = await chat.ask("How much does it cost to cancel my booking?");
+  assert.equal(fee.reply, "The timing of your request affects the fee.");
+  assert.match((await chat.ask("Cancel")).reply, /cleared/i);
+  assert.match((await chat.ask("TW-1001 6789")).reply, /completed/i);
+});
+
 test("a knowledge question preserves verification and keeps order details out of prompts", async (t) => {
   const prompts = model(t, { action: "answer", answer: "We visit on Saturday mornings.", source: "1" });
   const chat = conversation(true);

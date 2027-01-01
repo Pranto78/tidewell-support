@@ -461,7 +461,16 @@ async function checkTracking(pool: Pool) {
     const cancel = await check(await verifyVisit(), "Cancel my visit");
     assert.match(cancel.reply, /Yes, cancel visit/);
     assert.match((await check(cancel, "Keep my visit")).reply, /unchanged/);
-    const intent = await check(await check(await verifyVisit(), "Cancel my visit"), "Yes, cancel visit");
+    const fresh = await ask({ message: "I need cancel booking repair" }, { token: booked.token });
+    assert.match(fresh.reply, /cancel.*order ID.*last four digits/i);
+    assert.doesNotMatch(fresh.reply, /Book a repair|December|dishwasher/i);
+    const proofRequest = await check(fresh, id);
+    assert.match(proofRequest.reply, /last four digits/i);
+    const preview = await check(proofRequest, "1234");
+    assert.match(preview.reply, /Cancel your dishwasher visit.*10 December/);
+    assert.match(preview.reply, /Yes, cancel visit/);
+    assert.equal((await currentVisit()).cancelled_at, null);
+    const intent = await check(preview, "Yes, cancel visit");
     assert.match(intent.reply, /order ID/);
     assert.match((await check(intent, otherId)).reply, /doesn.t match/);
     assert.equal((await currentVisit()).cancelled_at, null);

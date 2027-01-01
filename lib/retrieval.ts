@@ -92,6 +92,7 @@ const output = z.object({
     "conduct_complaint",
     "refund",
     "booking",
+    "cancel_visit",
     "order",
     "unsupported",
     "private",
