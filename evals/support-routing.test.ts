@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import type { Pool } from "pg";
 import { immediate, runTurn, type Input } from "../lib/agent";
 import { openChat, type Message } from "../lib/chats";
+import { applianceButtons, choiceMessage, withApplianceChoices } from "../lib/choices";
 import { quickAnswer } from "../lib/knowledge";
 import { retrieve } from "../lib/retrieval";
 
@@ -334,6 +335,43 @@ test("a model cannot load an arbitrary file, loop a search or claim it booked a 
   }
   assert.equal(chat.calls(), 4);
   assert.equal(chat.visits(), 0);
+});
+
+test("appliance overviews and follow-up lists offer clickable choices before starting a visit", async (t) => {
+  const intro = "Pick the appliance you need repaired to start a booking.";
+  model(
+    t,
+    { action: "appliance_list", source: "1", answer: intro },
+    { action: "appliance_list", source: "1", answer: "Here are those options again." },
+    { action: "answer", source: "1", answer: "We repair refrigerators." },
+  );
+  const chat = conversation(true);
+  const first = await chat.ask("Which appliances do you repair?");
+  assert.equal(first.reply, intro + applianceButtons);
+  assert.equal(first.draft, undefined);
+  const again = await chat.ask("Give me the list please");
+  assert.equal(again.reply, "Here are those options again." + applianceButtons);
+  assert.equal((await chat.reopen())?.messages.at(-1)?.body, again.reply);
+  const one = await chat.ask("Do you repair refrigerators?");
+  assert.doesNotMatch(one.reply, /›/);
+  const selection = await chat.ask(choiceMessage("Electric oven"));
+  assert.equal(selection.draft?.appliance, "electric oven");
+  assert.ok(selection.showsVisit);
+  assert.equal(chat.visits(), 0);
+});
+
+test("plain appliance lists get buttons once, including older replies with alternative names", async (t) => {
+  const prose =
+    "We repair washing machines, tumble dryers (electric), dishwashers, refrigerators and freezers, electric ovens and electric cooktops, and built-in microwaves.";
+  model(t, { action: "appliance_list", answer: "" }, { action: "answer", source: "1", answer: prose });
+  const chat = conversation(true);
+  const first = await chat.ask("what type of things ?");
+  assert.ok(first.reply.endsWith(applianceButtons));
+  const followUp = await chat.ask("Give me the list please");
+  assert.equal(followUp.reply, prose + applianceButtons);
+  assert.equal(withApplianceChoices(prose), prose + applianceButtons);
+  assert.equal((await chat.reopen())?.messages.at(-1)?.body, prose + applianceButtons);
+  assert.equal(withApplianceChoices("Washers and dryers"), "Washers and dryers");
 });
 
 test("a vague symptom can be clarified and lead to a repair offer without booking automatically", async (t) => {

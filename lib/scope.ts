@@ -57,7 +57,7 @@ const listed = (opening: string) => ({ reply: opening + applianceButtons, source
 /** A kind no, followed by what we can repair. */
 export const notRepaired = (opening: string) =>
   listed(opening + "\nHere’s what we do repair. Tap one to book.");
-export const overview = () => listed("We repair these home appliances at your home. Tap one to book.");
+export const overview = (opening = "Choose an appliance to start booking a repair visit.") => listed(opening);
 
 const words = (text: string) => text.trim().split(/\s+/).length;
 

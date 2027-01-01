@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { hiddenOrder, privateInput } from "./lookup";
+import { withApplianceChoices } from "./choices";
 import type { Draft } from "./visit-rules";
 
 export type Message = {
@@ -77,6 +78,7 @@ export async function openChat(pool: Pool, token: string, id: string): Promise<O
           body = hiddenOrder;
         if (/Please confirm this visit/i.test(body) && (index !== visitIndex || !draft?.confirm))
           body = "Visit details reviewed.";
+        body = withApplianceChoices(body);
       }
       return { role, body, source, showsVisit: index === visitIndex };
     }),

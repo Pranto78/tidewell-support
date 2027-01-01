@@ -8,6 +8,7 @@ import {
   saysNo,
   saysYes,
   simpleChecks,
+  withApplianceChoices,
   withKind,
 } from "./choices";
 import { quickAnswer, visitPrice } from "./knowledge";
@@ -493,6 +494,11 @@ async function decide(
   const { action, answer, source, tokens } = response;
   if (action === "electric_shock") return { ...electricalInjury, tokens };
   if (action === "conduct_complaint") return { ...conductComplaint, tokens };
+  if (
+    action === "appliance_list" ||
+    (action === "answer" && asksOverview(message) && mentionsSupported(answer))
+  )
+    return { ...state, ...overview(answer || undefined), tokens };
   if (action === "social")
     return {
       ...state,
@@ -530,7 +536,8 @@ async function decide(
       : ["Book a repair", "Ask the office"];
     return { ...state, offer, reply: answer + (state.draft ? "" : buttons(options)), source, tokens };
   }
-  if (action === "answer") return { ...state, reply: completeEstimate(answer), source, tokens };
+  if (action === "answer")
+    return { ...state, reply: withApplianceChoices(completeEstimate(answer)), source, tokens };
   return {
     reply: "I don’t have enough information to give you a reliable answer.",
     reason: "Unanswered question",

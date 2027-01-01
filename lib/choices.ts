@@ -43,6 +43,18 @@ const kinds: [string, RegExp][] = [
   ["stove", /\bstoves?\b/],
   ["microwave", /\bmicro\s?wav\w*/],
 ];
+
+// Older replies and some model answers spell out the whole catalog in prose.
+// Only offer booking choices for a full list, never for a single appliance or a comparison.
+export function withApplianceChoices(body: string) {
+  if (body.includes("› ")) return body;
+  const text = body.toLowerCase();
+  const fullList = appliances.every((name) =>
+    kinds.some(([kind, pattern]) => name.endsWith(kind) && pattern.test(text)),
+  );
+  return fullList ? body + applianceButtons : body;
+}
+
 // Words around a name that add nothing to it, such as "my old dishwasher is not working".
 const filler =
   /\b(?:it['’]?s|it is|i mean|i|my|the|an?|our|this|that|old|new|please|need|with|have|having|has|is|are|in|on|not work(?:ing)?|working|stop(?:s|ped)? work(?:ing)?|broken?|broke|problem|issue|trouble|help|and|electric|built[- ]?in)\b|[^a-z]+/g;
