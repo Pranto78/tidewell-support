@@ -3,7 +3,12 @@ import type { Pool } from "pg";
 import { hiddenOrder, privateInput } from "./lookup";
 import type { Draft } from "./visit-rules";
 
-export type Message = { role: "assistant" | "user" | "staff"; body: string; source?: string };
+export type Message = {
+  role: "assistant" | "user" | "staff";
+  body: string;
+  source?: string;
+  showsVisit?: boolean;
+};
 export type ChatSummary = {
   id: string;
   title: string;
@@ -52,6 +57,16 @@ export async function openChat(pool: Pool, token: string, id: string): Promise<O
     id,
     rows.at(-1)?.id ?? 0,
   ]);
+  const { draft, draftMessageId } = chat.state;
+  // Older chats predate the saved message ID. Recover their last booking prompt when possible.
+  const visitIndex = !draft
+    ? -1
+    : draftMessageId
+      ? rows.findIndex((row) => String(row.id) === draftMessageId)
+      : rows.findLastIndex(
+          ({ role, body }) =>
+            role === "assistant" && (draft.confirm ? /Please confirm this visit/i : /form below/i).test(body),
+        );
   return {
     id,
     messages: rows.map(({ role, body, source }, index) => {
@@ -60,15 +75,12 @@ export async function openChat(pool: Pool, token: string, id: string): Promise<O
       if (role === "assistant") {
         if (source === "Verified order" || /Order ID · TW-|Which order would you like to check/i.test(body))
           body = hiddenOrder;
-        if (
-          /Please confirm this visit/i.test(body) &&
-          (index !== rows.length - 1 || !chat.state.draft?.confirm)
-        )
+        if (/Please confirm this visit/i.test(body) && (index !== visitIndex || !draft?.confirm))
           body = "Visit details reviewed.";
       }
-      return { role, body, source };
+      return { role, body, source, showsVisit: index === visitIndex };
     }),
-    draft: chat.state.draft,
+    draft,
     booked: chat.booked,
     staff: !!chat.state.staff,
   };

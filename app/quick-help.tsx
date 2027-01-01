@@ -247,19 +247,23 @@ export default function QuickHelp() {
   useEffect(() => {
     const panel = log.current;
     if (!panel || loading) return;
-    const target = panel.querySelector("[data-visit]");
+    const target = panel.querySelector("[data-visit]:last-child");
     const showingForm = target?.querySelector("form");
     const previous = target?.previousElementSibling;
     let top = panel.scrollHeight;
     if (showingForm && previous instanceof HTMLElement) {
       const firstPrompt = !draft?.name && !draft?.day && !draft?.window;
-      top = (editing || firstPrompt ? showingForm : previous).offsetTop - 12;
+      top = (firstPrompt ? showingForm : previous).offsetTop - 12;
     }
     // A chat that was just opened starts at its latest message. New messages scroll into view.
     const smooth = !justOpened.current && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     justOpened.current = false;
     panel.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
-  }, [messages, pending, editing, draft, loading]);
+  }, [messages, pending, draft, loading]);
+
+  useEffect(() => {
+    if (editing) log.current?.querySelector("[data-visit] form")?.scrollIntoView({ block: "start" });
+  }, [editing]);
 
   const send = useCallback(
     async (message: string, extra: Record<string, unknown> = {}) => {
@@ -284,7 +288,16 @@ export default function QuickHelp() {
           ...prev,
           { role: "user", body: data.message },
           // Staff answer later, so a message to them has no instant reply.
-          ...(data.reply ? [{ role: "assistant" as const, body: data.reply, source: data.source }] : []),
+          ...(data.reply
+            ? [
+                {
+                  role: "assistant" as const,
+                  body: data.reply,
+                  source: data.source,
+                  showsVisit: data.showsVisit,
+                },
+              ]
+            : []),
         ]);
         setCurrent(data.chat);
         setStaff(data.staff);
@@ -293,8 +306,8 @@ export default function QuickHelp() {
           [data.summary, ...previous.filter((chat) => chat.id !== data.chat)].slice(0, 50),
         );
         setDraft(data.draft);
-        if (data.draft && innerWidth <= 720) input.current?.blur();
-        setEditing(false);
+        if (data.showsVisit && innerWidth <= 720) input.current?.blur();
+        if (data.showsVisit || !data.draft) setEditing(false);
         setText("");
       } catch {
         setError("Connection interrupted. Refresh to check your last request before retrying.");
@@ -353,6 +366,22 @@ export default function QuickHelp() {
   }
   const unread = chats.reduce((total, chat) => total + chat.unread, 0);
   const welcome = !messages.length && !pending;
+  const visitIndex = draft ? messages.findLastIndex((item) => item.showsVisit) : -1;
+  const split = visitIndex < 0 ? messages.length : visitIndex + 1;
+  const replies = messages.map((item, i) => (
+    <Reply
+      message={item}
+      key={i}
+      onPick={
+        busy ||
+        staff ||
+        (i !== messages.length - 1 &&
+          (item.source === "Verified order" || item.body.includes("› Keep my visit")))
+          ? undefined
+          : pick
+      }
+    />
+  ));
   return (
     <div
       className={styles.app}
@@ -419,35 +448,11 @@ export default function QuickHelp() {
             </div>
           ) : (
             <div ref={log} className={styles.log} role="log" aria-live="polite">
-              {messages.map((item, i) => (
-                <Reply
-                  message={item}
-                  key={i}
-                  onPick={
-                    busy ||
-                    staff ||
-                    (i !== messages.length - 1 &&
-                      (item.source === "Verified order" || item.body.includes("› Keep my visit")))
-                      ? undefined
-                      : pick
-                  }
-                />
-              ))}
-              {pending ? (
-                <>
-                  <div className={styles.user}>{pending}</div>
-                  {!staff && (
-                    <div className={styles.thinking} role="status">
-                      <Mark size={31} /> <span>Tidewell is typing</span>
-                      <i />
-                      <i />
-                      <i />
-                    </div>
-                  )}
-                </>
-              ) : null}
-              <div hidden={!!pending} data-visit={draft && !pending ? "true" : undefined}>
+              {replies.slice(0, split)}
+              {/* Keep the form mounted between turns so unsent field edits survive side questions. */}
+              <div data-visit={visitIndex >= 0 ? "true" : undefined}>
                 {draft &&
+                  visitIndex >= 0 &&
                   (draft.confirm && !editing ? (
                     <div className={styles.review}>
                       <button
@@ -491,6 +496,20 @@ export default function QuickHelp() {
                     />
                   ))}
               </div>
+              {replies.slice(split)}
+              {pending ? (
+                <>
+                  <div className={styles.user}>{pending}</div>
+                  {!staff && (
+                    <div className={styles.thinking} role="status">
+                      <Mark size={31} /> <span>Tidewell is typing</span>
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                  )}
+                </>
+              ) : null}
             </div>
           )}
           {error && (
@@ -537,15 +556,18 @@ export default function QuickHelp() {
               }}
             />
             <div className={styles.actions}>
-              {!welcome && !draft && !staff && (
+              {!welcome && !staff && (visitIndex < 0 || split < messages.length) && (
                 <button
                   className={styles.book}
                   type="button"
-                  onClick={() => send(choiceMessage("Book a repair"))}
+                  onClick={() => {
+                    if (visitIndex < 0) send(choiceMessage("Book a repair"));
+                    else log.current?.querySelector("[data-visit]")?.scrollIntoView({ block: "center" });
+                  }}
                   disabled={busy}
                 >
                   <CalendarCheck2 size={16} />
-                  Book a repair
+                  {visitIndex < 0 ? "Book a repair" : "Resume booking"}
                 </button>
               )}
               {staff ? (

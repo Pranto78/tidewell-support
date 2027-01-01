@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { Pool } from "pg";
 import { immediate, runTurn, type Input } from "../lib/agent";
-import type { Message } from "../lib/chats";
+import { openChat, type Message } from "../lib/chats";
 import { quickAnswer } from "../lib/knowledge";
 import { retrieve } from "../lib/retrieval";
 
@@ -56,6 +56,8 @@ function conversation(mockModel = false) {
       if (sql.includes("INSERT INTO conversations") || sql.startsWith("SELECT id,state,"))
         return { rows: [chat] };
       if (sql.includes("SELECT role,body,source")) return { rows: messages.toReversed() };
+      if (sql.includes("SELECT id,role,body,source"))
+        return { rows: messages.map((item, i) => ({ ...item, id: String(i + 1) })) };
       if (sql.includes("INSERT INTO handoffs")) handoffs.push(args[1]);
       if (sql.includes("SELECT body FROM documents")) return { rows: [{ body: "## Zone A\n- Eastgate" }] };
       if (sql.includes("AS number")) return { rows: [{ number: 2001 }] };
@@ -76,14 +78,16 @@ function conversation(mockModel = false) {
       if (sql.includes("INSERT INTO messages")) {
         messages.push({ role: "user", body: args[1] }, { role: "assistant", body: args[2], source: args[3] });
         chat.state = JSON.parse(args[6]);
+        if (args[7]) Object.assign(chat.state, { draftMessageId: String(messages.length) });
         return { rows: [{ title: args[1] }] };
       }
       return { rows: [] };
     },
     release() {},
   };
-  const pool = { connect: async () => client } as unknown as Pool;
+  const pool = { connect: async () => client, query: client.query } as unknown as Pool;
   return {
+    reopen: () => openChat(pool, "browser", chat.id),
     ask: (input: string | Input) =>
       runTurn(pool, typeof input === "string" ? { message: input } : input, "browser", chat.id),
     handoffs,
@@ -228,6 +232,24 @@ test("an invented repeat incident is rechecked using the latest message alone", 
   assert.equal(chat.handoffs.length, 1);
 });
 
+test("the form stays on its booking reply across a side question, reload, update and cancel", async (t) => {
+  model(t, { action: "answer", answer: "Saturday has morning and afternoon windows only.", source: "1" });
+  const chat = conversation(true);
+  const start = await chat.ask("I need to do a book");
+  assert.ok(start.showsVisit);
+  const info = await chat.ask("Can you tell me the off days?");
+  assert.deepEqual(info.draft, start.draft);
+  assert.equal(info.showsVisit, false);
+  const prompts = async () => (await chat.reopen())?.messages.filter((m) => m.showsVisit).map((m) => m.body);
+  assert.deepEqual(await prompts(), [start.reply]);
+  const update = await chat.ask("Book a washer repair on 5 December");
+  assert.ok(update.showsVisit);
+  assert.deepEqual(await prompts(), [update.reply]);
+  await chat.ask("Cancel");
+  assert.deepEqual(await prompts(), []);
+  assert.equal(chat.visits(), 0);
+});
+
 test("ordinary FAQs use the retrieved text and keep the original visit confirmation valid", async (t) => {
   const answer = "Saturday visits run in the morning and afternoon only.";
   const prompts = model(t, { action: "answer", answer, source: "1" });
@@ -252,6 +274,9 @@ test("ordinary FAQs use the retrieved text and keep the original visit confirmat
   assert.equal(info.reply, answer);
   assert.equal(info.source, guide);
   assert.deepEqual(info.draft, review.draft);
+  assert.equal(info.showsVisit, false);
+  const reopened = await chat.reopen();
+  assert.equal(reopened?.messages.find((m) => m.showsVisit)?.body, review.reply);
   assert.match(prompts[0], /Saturday has morning and afternoon/);
   assert.doesNotMatch(prompts[0], /Test Customer|5550101234|Sample Road/);
   assert.equal(chat.visits(), 0);

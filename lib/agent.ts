@@ -600,9 +600,10 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
     const booked = rest.booked ?? chat.state.booked;
     const staff = !!(rest.staff ?? chat.state.staff);
     const forStaff = !rest.reply;
-    // A question in the middle of a booking keeps the visit form open.
+    // Side questions carry the same draft forward. Only a new booking step moves the controls.
     const answered = source?.endsWith(".md") && source !== safety && !reason;
     const draft: Draft | undefined = rest.draft ?? (answered ? chat.state.draft : undefined);
+    const showsVisit = !!draft && draft !== chat.state.draft;
     const greet = greeting.test(input.message) && answered;
     let reply = greet && !greeting.test(rest.reply) ? "Hi! " + rest.reply : rest.reply;
     const contact =
@@ -642,6 +643,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
     }
     const state = {
       draft: draft?.reschedule ? undefined : draft,
+      draftMessageId: draft && !showsVisit ? chat.state.draftMessageId : undefined,
       managed: rest.managed,
       order,
       orderExpires: order && order !== "waiting" ? (rest.orderExpires ?? Date.now() + 5 * 60_000) : undefined,
@@ -665,10 +667,13 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
           (2,'assistant',$3::text,$4::text,$5::int,$6::int)
         ) AS turn(position,role,body,source,input_tokens,output_tokens)
         WHERE body IS NOT NULL ORDER BY position
+        RETURNING id,role
       ), notified AS (
         UPDATE handoffs SET updated_at=now() WHERE chat=$1 AND $3 IS NULL
       )
-      UPDATE conversations SET state=$7,updated_at=now() WHERE id=$1
+      UPDATE conversations SET state=CASE WHEN $8 THEN
+        jsonb_set($7::jsonb,'{draftMessageId}',(SELECT to_jsonb(id::text) FROM saved WHERE role='assistant'))
+        ELSE $7::jsonb END,updated_at=now() WHERE id=$1
       RETURNING id, updated_at AS updated,
         left(coalesce((SELECT body FROM messages WHERE chat=$1 AND role='user' ORDER BY id LIMIT 1),$2),80) AS title,
         EXISTS(SELECT 1 FROM handoffs WHERE chat=$1) AS office`,
@@ -680,6 +685,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         tokens?.input ?? 0,
         tokens?.output ?? 0,
         JSON.stringify(state),
+        showsVisit && !draft?.reschedule,
       ],
     );
     await client.query("COMMIT");
@@ -691,6 +697,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       reply,
       source,
       draft,
+      showsVisit,
       booked,
       staff,
       tokens,

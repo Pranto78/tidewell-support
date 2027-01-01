@@ -96,6 +96,7 @@ export async function POST(request: NextRequest) {
         reply: result.reply,
         source: result.source,
         draft: result.draft,
+        showsVisit: result.showsVisit,
         booked: result.booked,
         staff: result.staff,
         message: result.userMessage,
