@@ -1,4 +1,4 @@
-// Reviewed public answers for common questions. "Label · value" lines show as a card.
+// Reviewed fallback answers for provider outages and zone-specific visit price cards.
 const waived = "The $79 is waived if you approve the repair during the visit.";
 const priceSource = "pricing/price-list-march-2026.md";
 

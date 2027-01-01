@@ -52,7 +52,7 @@ type Result = State & {
   source?: string;
   /** The model could not be reached. */
   unavailable?: boolean;
-  tokens?: { input: number; output: number };
+  tokens?: { input: number; output: number; calls: number };
 };
 export type Input = { message: string; details?: Details; confirmation?: string; reschedule?: NewTime };
 const office = "(555) 010-0100";
@@ -104,16 +104,14 @@ const electricalInjury = {
 };
 
 const conductComplaint = {
-  reply:
-    "I’m sorry this happened during your visit. You deserve to feel safe and respected in your home.",
+  reply: "I’m sorry this happened during your visit. You deserve to feel safe and respected in your home.",
   reason: "Complaint about technician conduct",
   source: "policies/complaints-and-escalation.md",
 };
 
 // A customer may describe the sensation without knowing what caused it.
 function reportsShock(text: string) {
-  if (/\b(?:electric(?:al)?[- ](?:shock|tingl|jolt)|electrocut|zapped\b)/i.test(text))
-    return true;
+  if (/\b(?:electric(?:al)?[- ](?:shock|tingl|jolt)|electrocut|zapped\b)/i.test(text)) return true;
   const sensation =
     /\b(?:shocks?(?! absorbers?)|shocked|shocking|zaps?|zapping|jolts?|tingl(?:e[sd]?|ing|y)|pins and needles)\b/i;
   if (!sensation.test(text)) return false;
@@ -158,8 +156,12 @@ function emergency(text: string): Result | undefined {
 
 function escalation(text: string): Result | undefined {
   if (
-    /\b(?:technicians?|techs?|engineers?|repairm[ae]n|repair (?:guy|person)|installer|worker|staff)\b/i.test(text) &&
-    /\b(?:drunk|intoxicated|drinking|under the influence|rude|aggressive|abusive|unprofessional|inappropriate|disrespectful|behaviou?r|misconduct|shout\w*|yell\w*|scream\w*|insult\w*|swore|swearing|threaten\w*|harass\w*)\b/i.test(text)
+    /\b(?:technicians?|techs?|engineers?|repairm[ae]n|repair (?:guy|person)|installer|worker|staff)\b/i.test(
+      text,
+    ) &&
+    /\b(?:drunk|intoxicated|drinking|under the influence|rude|aggressive|abusive|unprofessional|inappropriate|disrespectful|behaviou?r|misconduct|shout\w*|yell\w*|scream\w*|insult\w*|swore|swearing|threaten\w*|harass\w*)\b/i.test(
+      text,
+    )
   )
     return /\b(?:drunk|intoxicated|under the influence|aggressive|threaten\w*|harass\w*)\b/i.test(text)
       ? { ...conductComplaint, reply: conductComplaint.reply + " If you’re in immediate danger, call 911." }
@@ -291,7 +293,9 @@ async function decide(
   // An ordinary "no power" reply would suggest trying another socket after a shock.
   if (
     history.some((turn) => turn.source === safety && /electric shock/i.test(turn.body)) &&
-    /\b(?:power|plug\w*|turn on|switch on|touch\w*|try|reset|test|safe|use it|keep using|start it|fix it myself)\b/i.test(message)
+    /\b(?:power|plug\w*|turn on|switch on|touch\w*|try|reset|test|safe|use it|keep using|start it|fix it myself)\b/i.test(
+      message,
+    )
   )
     return { reply: electricalInjury.reply, source: safety };
   if (acknowledges(message) && !history.at(-1)?.body.includes("?"))
@@ -319,7 +323,6 @@ async function decide(
     return { ...question, draft: readDraft("", { ...state.draft, appliance: undefined }) };
   }
   if (question) return question;
-  if (asksOverview(message)) return { ...overview(), draft: state.draft };
   const place = message.match(areaPattern)?.[0];
   const areaOnly =
     place &&
@@ -351,15 +354,6 @@ async function decide(
         source: "company/service-areas.md",
       };
   }
-  const quick = quickAnswer(message);
-  if (quick) return quick;
-  if (
-    !state.draft &&
-    !state.offer &&
-    !recent.slice(-2).some(mentionsSupported) &&
-    /^(?:(?:it|this|something|(?:my |the )?(?:machine|appliance))(?:['’]s| is| has)? )?(?:broken?|not working|stopped working|won['’]?t (?:work|start|turn on)|doesn['’]?t work|no power|not cooling|not draining)[.!? ]*$/i.test(message)
-  )
-    return { reply: "Which appliance is giving you trouble?" };
   if (
     /^I (?:already )?(?:paid|was charged) \$?\d+(?:\.\d+)?(?: for (?:a |the |my )?(?:repair|visit))?[.! ]*$/i.test(
       message,
@@ -378,12 +372,6 @@ async function decide(
       reply:
         "We waive the $79 diagnostic fee when you approve the repair during that visit. Any applicable travel fee still applies.",
       source: visitPrice().source,
-    };
-  if (/\bspring15\b/i.test(message))
-    return {
-      reply:
-        "SPRING15 expired on 31 May 2026. Discounts can’t be combined. Care members receive 15% off labour, and customers aged 65 or over receive 10% off labour. Only the larger discount applies.",
-      source: "pricing/promotions.md",
     };
   if (
     /warranty/i.test(message) &&
@@ -440,7 +428,7 @@ async function decide(
   ) {
     const zoneB = /pinecrest|old harbou?r|fenwick|zone b/i.test(message);
     const zoneA = /harlow bay central|eastgate|marlow heights|zone a/i.test(message);
-    return visitPrice(zoneB ? "$25" : zoneA ? "None" : undefined);
+    if (zoneB || zoneA) return { ...state, ...visitPrice(zoneB ? "$25" : "None") };
   }
   if (/\binstall(?:ation|ations)?\b/i.test(message) && !/part|warranty/i.test(message))
     return {
@@ -448,72 +436,96 @@ async function decide(
       reason: "Unanswered question",
     };
   const unsure = !state.draft && unknownItem(message);
-  if (
-    (requestsVisit(message) && !unsure) ||
-    (state.draft &&
-      (/\b(?:dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer)\b/i.test(
-        message,
-      ) ||
-        (areaPattern.test(message) && !/\?|\b(?:cover|travel|price|cost|fee)/i.test(message))))
-  )
-    return startVisit();
-  const checks = simpleChecks(message, recent);
-  if (checks) return { ...checks, source: "operations/troubleshooting-tips.md" };
+  // A side question can mention the same appliance or time as the draft.
+  // Only explicit requests and short form updates should change a booking.
+  const questionAboutService =
+    /^(?:what|which|when|where|why|how|do you|does|are you|is (?:it|there|the))\b/i.test(message) &&
+    !/\b(?:book (?:me|my)|send someone|available slots?)\b/i.test(message);
+  const draftUpdate =
+    state.draft &&
+    !message.includes("?") &&
+    (/\b(?:dec(?:ember)?|morning|afternoon|evening|tomorrow|\d{4}-\d\d-|dishwasher|fridge|washer)\b/i.test(
+      message,
+    ) ||
+      (areaPattern.test(message) && !/\b(?:cover|travel|price|cost|fee)/i.test(message)));
+  if (!questionAboutService && ((requestsVisit(message) && !unsure) || draftUpdate)) return startVisit();
 
+  let response;
   try {
-    const response = await answerWithDocs(client, message, history);
-    const { action, answer, source, tokens } = response;
-    if (action === "electric_shock") return { ...electricalInjury, tokens };
-    if (action === "conduct_complaint") return { ...conductComplaint, tokens };
-    if (action === "social")
-      return { ...state, reply: "Happy to help! Let me know if you need anything else.", tokens };
-    if (action === "off_topic" && unsure && /repair|fix|mend|service/i.test(message))
-      return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
-    if (action === "off_topic")
-      return {
-        ...state,
-        reply:
-          "I can help with home appliance repairs, bookings and order tracking. What do you need?" + menu,
-        tokens,
-      };
-    if (action === "refund") return { ...refundReview, tokens };
-    if (action === "booking") {
-      if (state.draft || requestsVisit(message)) return { ...(await startVisit()), tokens };
-      return {
-        reply:
-          "Would you like to check available repair visits?" +
-          buttons(["Book a repair", "No, something else"]),
-        tokens,
-      };
-    }
-    if (action === "unsupported" && mentionsSupported(message))
-      return { draft: state.draft, ...(repairQuestion(message) ?? (await startVisit())), tokens };
-    if (action === "unsupported") return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
-    if (action === "private") return { ...internalReply, tokens };
-    if (action === "order") return { ...(await findOrder()), tokens };
-    if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
-    if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
-    return {
-      reply: "I don’t have enough information to give you a reliable answer.",
-      reason: "Unanswered question",
-      tokens,
-    };
+    response = await answerWithDocs(client, message, history);
   } catch {
-    // Don't send every question to the office when the model is down. Offer what works without it.
+    // Use reviewed answers only during provider outages. Never retry a database
+    // operation (booking, verification or handoff) as a model failure.
+    const quick = quickAnswer(message);
+    if (quick) return { ...state, ...quick };
+    if (asksOverview(message)) return { ...state, ...overview() };
+    const checks = simpleChecks(message, recent);
+    if (checks) return { ...state, ...checks, source: "operations/troubleshooting-tips.md" };
     const about = repairQuestion(message);
     if (about)
       return {
+        ...state,
         ...about,
-        reply: "I can’t check that right now, but I can book a visit. " + about.reply,
-        draft: state.draft,
+        reply: "I can’t check that right now, but I can help arrange a repair. " + about.reply,
         unavailable: true,
       };
+    if (
+      !state.draft &&
+      !recent.slice(-2).some(mentionsSupported) &&
+      /\b(?:broken?|not working|stopped working|won['’]?t work|no power|not cooling|not draining)\b/i.test(
+        message,
+      )
+    )
+      return { ...state, reply: "Which appliance is giving you trouble?" };
     return {
-      reply: "Sorry, I can’t answer that one right now. Here’s what I can do." + menu,
-      draft: state.draft,
+      ...state,
+      reply: "I can’t check that right now. I can still help with a repair visit or an order." + menu,
       unavailable: true,
     };
   }
+  const { action, answer, source, tokens } = response;
+  if (action === "electric_shock") return { ...electricalInjury, tokens };
+  if (action === "conduct_complaint") return { ...conductComplaint, tokens };
+  if (action === "social")
+    return { ...state, reply: "Happy to help! Let me know if you need anything else.", tokens };
+  if (action === "off_topic" && unsure && /repair|fix|mend|service/i.test(message))
+    return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
+  if (action === "off_topic")
+    return {
+      ...state,
+      reply: "I can help with home appliance repairs, bookings and order tracking. What do you need?" + menu,
+      tokens,
+    };
+  if (action === "refund") return { ...refundReview, tokens };
+  if (action === "booking") {
+    if (!questionAboutService && (state.draft || requestsVisit(message)))
+      return { ...(await startVisit()), tokens };
+    return {
+      ...state,
+      reply:
+        "Would you like to check available repair visits?" + buttons(["Book a repair", "No, something else"]),
+      tokens,
+    };
+  }
+  if (action === "unsupported" && mentionsSupported(message))
+    return { draft: state.draft, ...(repairQuestion(message) ?? (await startVisit())), tokens };
+  if (action === "unsupported") return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
+  if (action === "private") return { ...internalReply, tokens };
+  if (action === "order") return { ...(await findOrder()), tokens };
+  if (action === "clarify") return { ...state, reply: answer, tokens };
+  if (action === "repair_help") {
+    const offer = simpleChecks(message, recent)?.offer;
+    const options = offer
+      ? ["Yes, book a repair", "No, something else"]
+      : ["Book a repair", "Ask the office"];
+    return { ...state, offer, reply: answer + (state.draft ? "" : buttons(options)), source, tokens };
+  }
+  if (action === "answer") return { ...state, reply: completeEstimate(answer), source, tokens };
+  return {
+    reply: "I don’t have enough information to give you a reliable answer.",
+    reason: "Unanswered question",
+    tokens,
+  };
 }
 
 export const resumePhrase = "Back to the assistant";
@@ -607,8 +619,7 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
       reply += `\nI’ve passed ${report} to ${destination}. They’ll reply here within one business day.`;
       if (source === safety)
         reply += `\nFor repair follow-up, call ${office}. Don’t wait for our reply to get help.`;
-      else if (reason === conductComplaint.reason)
-        reply += `\nYou can also reach the office at ${office}.`;
+      else if (reason === conductComplaint.reason) reply += `\nYou can also reach the office at ${office}.`;
       else {
         reply += `\nUrgent? Call ${office}.`;
         if (!contact) reply += "\nFor a callback, send your name and phone number.";

@@ -83,6 +83,8 @@ export function retrieve(docs: Document[], text: string, prior: string, lastSour
 const output = z.object({
   action: z.enum([
     "answer",
+    "search",
+    "repair_help",
     "clarify",
     "handoff",
     "electric_shock",
@@ -99,6 +101,18 @@ const output = z.object({
   answer: z.string(),
 });
 const schema = z.toJSONSchema(output);
+
+// Check explicit prices and percentages against the actual retrieved text.
+function unsupportedAmount(answer: string, docs: Document[]) {
+  const amounts = (text: string) =>
+    (text.match(/\$\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*%/g) ?? []).map((value) =>
+      value.replace(/\s/g, "").replace(/\.00$/, ""),
+    );
+  const claimed = amounts(answer);
+  if (!claimed.length) return false;
+  const available = new Set(docs.flatMap((doc) => amounts(doc.body)));
+  return claimed.some((amount) => !available.has(amount));
+}
 
 export async function answerWithDocs(client: PoolClient, message: string, history: Turn[]) {
   // Keep contact details, verification turns and complete booking forms out of model history.
@@ -127,7 +141,8 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     (SELECT model FROM ai_config WHERE id=1) AS model,
     (SELECT encrypted_key FROM ai_config WHERE id=1) AS encrypted_key`);
   const lastSource = safeHistory.findLast((t) => t.role === "assistant" && t.source)?.source;
-  const docs = retrieve(context.docs ?? [], message, prior, lastSource);
+  const library = context.docs ?? [];
+  let docs: Document[] = retrieve(library, message, prior, lastSource);
   // Buttons and lists become plain sentences, or the model copies their marks and breaks its own format.
   const redacted = (s: string) =>
     s
@@ -145,10 +160,6 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       json_schema: { name: "support_reply", strict: true, schema },
     },
     messages: [
-      {
-        role: "system" as const,
-        content: systemPrompt(docs),
-      },
       ...safeHistory.slice(-4).map((t) => ({
         role: t.role === "user" ? ("user" as const) : ("assistant" as const),
         content: redacted(t.body).slice(0, 400),
@@ -156,25 +167,57 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       { role: "user" as const, content: redacted(message) },
     ],
   };
-  const response = await withFallback(config, async (model, apiKey) => {
-    const {
-      rows: [budget],
-    } = await client.query("SELECT nextval('model_call_count') AS calls");
-    if (Number(budget.calls) > 300) throw Error("Demo model budget reached");
-    const groq = new Groq({ apiKey, maxRetries: 0, timeout: 12000 });
-    return groq.chat.completions.create({ ...request, model });
-  });
-  const tokens = {
-    input: response.usage?.prompt_tokens ?? 0,
-    output: response.usage?.completion_tokens ?? 0,
-  };
-  const content = response.choices[0]?.message.content;
-  const data = output.safeParse(content ? JSON.parse(content) : {});
-  if (!data.success || data.data.answer.length > 1000)
+  const tokens = { input: 0, output: 0, calls: 0 };
+  async function generate(sources: Document[], catalog: string[]) {
+    const response = await withFallback(config, async (model, apiKey) => {
+      const {
+        rows: [budget],
+      } = await client.query("SELECT nextval('model_call_count') AS calls");
+      if (Number(budget.calls) > 300) throw Error("Demo model budget reached");
+      const groq = new Groq({ apiKey, maxRetries: 0, timeout: 12000 });
+      tokens.calls++;
+      return groq.chat.completions.create({
+        ...request,
+        model,
+        messages: [{ role: "system", content: systemPrompt(sources, catalog) }, ...request.messages],
+      });
+    });
+    tokens.input += response.usage?.prompt_tokens ?? 0;
+    tokens.output += response.usage?.completion_tokens ?? 0;
+    const content = response.choices[0]?.message.content;
+    return output.safeParse(content ? JSON.parse(content) : {}).data;
+  }
+
+  // A paraphrase can have no words in common with the right document. Allow one
+  // more selection, strictly from the public rows already fetched for this turn.
+  const remaining = library.filter((item) => !docs.some((doc) => doc.source === item.source));
+  let data = await generate(
+    docs,
+    remaining.map((doc) => doc.source),
+  );
+  if (data?.action === "search") {
+    const path = data.answer.trim();
+    const requested = remaining.find((doc) => doc.source === path);
+    if (requested) {
+      docs = [requested, ...docs.slice(0, 2)];
+      data = await generate(docs, []);
+    }
+  }
+  if (!data || data.action === "search" || data.answer.length > 1000)
     return { action: "handoff" as const, answer: "", source: "", tokens };
-  const { action, answer } = data.data;
-  const source = docs[Number(data.data.source) - 1]?.source;
+  const { action, answer } = data;
+  const source = docs[Number(data.source) - 1]?.source;
+  // Only these actions can display generated text. All others use server logic.
+  if (action !== "answer" && action !== "repair_help" && action !== "clarify")
+    return { action, answer: "", source: "", tokens };
   if (leaksInternal(answer)) return { action: "private" as const, answer: "", source: "", tokens };
+  if (
+    /\b(?:documents?|knowledge base|source files?|TW[ -]?\d{4})\b|\.md\b|^\s*›/im.test(answer) ||
+    /\b(?:i|we)(?:['’]ve| have)? (?:booked|scheduled|cancelled|rescheduled|refunded|approved|confirmed)\b|\b(?:booking|visit|order|refund|appointment) (?:has been |is |was )(?:booked|scheduled|cancelled|confirmed|approved|issued)\b/i.test(
+      answer,
+    )
+  )
+    return { action: "handoff" as const, answer: "", source: "", tokens };
   if (action === "clarify") {
     const question = answer
       .trim()
@@ -188,13 +231,12 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     return { action, answer: question, source: "", tokens };
   }
   if (
-    action === "answer" &&
-    (!answer.trim() ||
-      /\b(?:documents?|knowledge base|source files?|TW[ -]?\d{4})\b/i.test(answer) ||
-      !source ||
-      /\$59\b|100\s*%|30.day warranty|(?:booked|scheduled|refunded|approved) (?:you|your)|your (order|visit|booking) (?:is|has)|(?:https?:\/\/)|010-(?!0100)\d{4}/i.test(
-        answer,
-      ))
+    !answer.trim() ||
+    !source ||
+    unsupportedAmount(answer, docs) ||
+    /\$59\b|100\s*%|30.day warranty|(?:booked|scheduled|refunded|approved) (?:you|your)|your (order|visit|booking) (?:is|has)|(?:https?:\/\/)|010-(?!0100)\d{4}/i.test(
+      answer,
+    )
   ) {
     return { action: "handoff" as const, answer: "", source: "", tokens };
   }

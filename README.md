@@ -21,6 +21,8 @@ flowchart TD
     rag --> prompt["lib/prompt.ts · Prompt engineering<br/>Combine the documents with business rules"]
     prompt --> model["Groq LLM<br/>Generate a reply and choose an action"]
     model --> output["lib/retrieval.ts · Structured output<br/>Validate the JSON response with Zod"]
+    output -->|Missing context, once| lookup["Select another approved document"]
+    lookup --> prompt
     output --> checks["lib/scope.ts · lib/retrieval.ts · lib/agent.ts<br/>Apply guardrails and check the source"]
     checks --> action["Answer, ask a follow-up question,<br/>start a workflow or hand off to staff"]
     rules --> reply["Customer receives a reply"]
@@ -29,7 +31,9 @@ flowchart TD
 
 The [seed script](scripts/import-data.ts) cleans 19 approved Markdown files and stores them in PostgreSQL. For retrieval, [`retrieve()`](lib/retrieval.ts) matches terms like “fridge” and “refrigerator” and uses recent conversation context to rank documents. With this small collection, the search runs in TypeScript without embeddings or pgvector.
 
-Guardrails also run before the model call. The backend filters chat history and masks email addresses and phone numbers before sending the prompt to Groq.
+If a question uses unfamiliar wording, the model can request one more document from the list of public files. The backend checks that selection and sends a revised set of up to three documents for a second answer. Both calls count toward the demo budget.
+
+The backend filters chat history and masks email addresses and phone numbers before sending the prompt to Groq. It handles safety alerts, booking confirmations and order verification directly. Reviewed FAQ replies remain available during model outages.
 
 ## Run locally
 

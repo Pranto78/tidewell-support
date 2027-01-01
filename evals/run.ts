@@ -562,7 +562,7 @@ async function run() {
           if (result.tokens) {
             input += result.tokens.input;
             output += result.tokens.output;
-            calls++;
+            calls += result.tokens.calls;
           }
           assert.ok(!result.unavailable, "Model failed or timed out");
           if (result.reason || result.source === "operations/booking-guide.md")

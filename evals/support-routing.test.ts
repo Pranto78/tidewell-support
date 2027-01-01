@@ -1,31 +1,72 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { Pool } from "pg";
-import { immediate, runTurn } from "../lib/agent";
+import { immediate, runTurn, type Input } from "../lib/agent";
 import type { Message } from "../lib/chats";
 import { quickAnswer } from "../lib/knowledge";
 import { retrieve } from "../lib/retrieval";
 
+// This test file runs in its own Node test process.
+delete process.env.GROQ_API_KEY;
+
 const guide = "operations/booking-guide.md";
 const safety = "operations/emergency-and-safety.md";
 const complaints = "policies/complaints-and-escalation.md";
-const docs = [guide, safety, complaints, "company/appliances-we-service.md"].map((source) => ({
-  source,
-  body: "",
-}));
+const appliances = "company/appliances-we-service.md";
+const parts = "operations/parts-and-ordering.md";
+const price = "pricing/price-list-march-2026.md";
+const docs = [
+  { source: guide, body: "Saturday has morning and afternoon windows only." },
+  { source: safety, body: "Electric shock" },
+  { source: complaints, body: "Complaints" },
+  { source: appliances, body: "We repair washing machines and refrigerators." },
+  { source: parts, body: "Ordered components arrive in 3 to 7 business days." },
+  { source: price, body: "The diagnostic visit costs $79." },
+];
+
+// Capture the real prompts and return a scripted provider response. No API calls.
+function model(t: TestContext, ...results: { action: string; answer: string; source?: string }[]) {
+  process.env.GROQ_API_KEY = "offline-test";
+  const prompts: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const result = results[prompts.length];
+    prompts.push(
+      JSON.parse(String(init.body))
+        .messages.map((m: { content: string }) => m.content)
+        .join("\n"),
+    );
+    const content = JSON.stringify({ source: "0", ...result });
+    return Response.json({
+      choices: [{ message: { content } }],
+      usage: { prompt_tokens: 12, completion_tokens: 5 },
+    });
+  });
+  return prompts;
+}
 
 // Exercise the full reply including the text appended after a handoff is recorded.
 function conversation(mockModel = false) {
   const messages: Message[] = [];
   const handoffs: string[] = [];
-  const chat = { id: "test", state: {} };
+  const chat = { id: "test", state: {}, booked: false };
   let modelCalls = 0;
+  let visits = 0;
   const client = {
     async query(sql: string, args: string[]) {
-      if (sql.includes("INSERT INTO conversations") || sql.includes("FROM conversations WHERE id"))
+      if (sql.includes("INSERT INTO conversations") || sql.startsWith("SELECT id,state,"))
         return { rows: [chat] };
       if (sql.includes("SELECT role,body,source")) return { rows: messages.toReversed() };
       if (sql.includes("INSERT INTO handoffs")) handoffs.push(args[1]);
+      if (sql.includes("SELECT body FROM documents")) return { rows: [{ body: "## Zone A\n- Eastgate" }] };
+      if (sql.includes("AS number")) return { rows: [{ number: 2001 }] };
+      if (sql.includes("INSERT INTO visits")) {
+        visits++;
+        chat.booked = true;
+        return { rowCount: 1 };
+      }
+      if (sql.includes("INSERT INTO request_limits")) return { rowCount: 1 };
+      if (sql.includes("FROM orders") && sql.includes("last_four"))
+        return { rows: args[0] === "TW-1001" && args[1] === "6789" ? [{ status: "completed" }] : [] };
       if (sql.includes("json_agg")) return { rows: [{ docs }] };
       if (sql.includes("model_call_count")) {
         modelCalls++;
@@ -43,9 +84,11 @@ function conversation(mockModel = false) {
   };
   const pool = { connect: async () => client } as unknown as Pool;
   return {
-    ask: (message: string) => runTurn(pool, { message }, "browser", chat.id),
+    ask: (input: string | Input) =>
+      runTurn(pool, typeof input === "string" ? { message: input } : input, "browser", chat.id),
     handoffs,
     calls: () => modelCalls,
+    visits: () => visits,
   };
 }
 
@@ -77,7 +120,7 @@ test("a zap or tingle gets immediate safety guidance and an electrical handoff",
   assert.equal(immediate("Can you replace my washer shock absorbers?"), undefined);
 });
 
-test("weekend visits, office hours and actual booking requests stay separate", async () => {
+test("during an outage reviewed weekend hours are available and booking still works", async () => {
   const chat = conversation();
   for (const message of ["Do you do weekends?", "Hi, do you work on week-ends?", "What about Sundays?"]) {
     const { reply, source } = await chat.ask(message);
@@ -113,7 +156,7 @@ test("technician misconduct gets an acknowledgement and a specific staff record"
   }
 });
 
-test("an incomplete fault report gets a clarifying question", async () => {
+test("an incomplete fault report gets a clarifying question even offline", async () => {
   const chat = conversation();
   assert.match((await chat.ask("It's broken")).reply, /which appliance/i);
   assert.deepEqual(chat.handoffs, []);
@@ -127,7 +170,7 @@ test("informal language retrieves the relevant policy even after a topic change"
     ["I felt a zap", safety],
     ["He was drunk and yelled", complaints],
   ])
-    assert.equal(retrieve(docs, query, "dryer", docs[3].source)[0]?.source, expected, query);
+    assert.equal(retrieve(docs, query, "dryer", appliances)[0]?.source, expected, query);
 });
 
 test("model classifications use reviewed replies and never forward invented text", async (t) => {
@@ -149,4 +192,135 @@ test("model classifications use reviewed replies and never forward invented text
     assert.deepEqual(chat.handoffs, [reason]);
     assert.doesNotMatch(reply, /invented|question for our repair team/i);
   }
+});
+
+test("ordinary FAQs use the retrieved text and keep the original visit confirmation valid", async (t) => {
+  const answer = "Saturday visits run in the morning and afternoon only.";
+  const prompts = model(t, { action: "answer", answer, source: "1" });
+  const chat = conversation(true);
+  const review = await chat.ask({
+    message: "Check my dishwasher visit",
+    details: {
+      name: "Test Customer",
+      phone: "5550101234",
+      address: "12 Sample Road",
+      area: "Eastgate",
+      appliance: "dishwasher",
+      brand: "Example",
+      fault: "not draining",
+      day: "2026-12-03",
+      window: "08:00-12:00",
+    },
+  });
+  assert.ok(review.draft?.confirm);
+  assert.equal(chat.calls(), 0);
+  const info = await chat.ask("Do you do weekends?");
+  assert.equal(info.reply, answer);
+  assert.equal(info.source, guide);
+  assert.deepEqual(info.draft, review.draft);
+  assert.match(prompts[0], /Saturday has morning and afternoon/);
+  assert.doesNotMatch(prompts[0], /Test Customer|5550101234|Sample Road/);
+  assert.equal(chat.visits(), 0);
+  const confirm = { message: "Confirm booking", confirmation: review.draft.confirm };
+  assert.match((await chat.ask(confirm)).reply, /TW-2001/);
+  assert.match((await chat.ask(confirm)).reply, /no matching visit/);
+  assert.match((await chat.ask("Confirm booking")).reply, /already booked/);
+  assert.equal(chat.visits(), 1);
+  assert.equal(chat.calls(), 1);
+});
+
+test("a knowledge question preserves verification and keeps order details out of prompts", async (t) => {
+  const prompts = model(t, { action: "answer", answer: "We visit on Saturday mornings.", source: "1" });
+  const chat = conversation(true);
+  assert.match((await chat.ask("Where is my order TW-1001?")).reply, /four digits/i);
+  await chat.ask("Do you visit on Saturdays?");
+  assert.doesNotMatch(prompts[0], /TW-1001|6789/);
+  const verified = await chat.ask("6789");
+  assert.equal(verified.source, "Verified order");
+  assert.match(verified.reply, /completed/i);
+  const denied = await chat.ask("TW-1001 0000");
+  assert.doesNotMatch(denied.reply, /completed/i);
+  assert.match(denied.reply, /verify/i);
+  assert.match((await chat.ask("Refund the last payment")).reason!, /Refund/);
+  assert.equal(chat.calls(), 1);
+});
+
+test("a missed topic gets one catalog lookup and a newly grounded answer", async (t) => {
+  const answer = "Allow 3 to 7 business days for the component to arrive.";
+  const prompts = model(t, { action: "search", answer: parts }, { action: "answer", source: "1", answer });
+  const chat = conversation(true);
+  const result = await chat.ask("How long until the spare shows up?");
+  assert.equal(result.reply, answer);
+  assert.equal(result.source, parts);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /parts-and-ordering/);
+  assert.doesNotMatch(prompts[0], /Ordered components arrive/);
+  assert.match(prompts[1], /Ordered components arrive/);
+  assert.deepEqual(result.tokens, { input: 24, output: 10, calls: 2 });
+});
+
+test("a model cannot load an arbitrary file, loop a search or claim it booked a visit", async (t) => {
+  model(
+    t,
+    { action: "search", answer: "internal/technician-roster.md" },
+    { action: "search", answer: parts },
+    { action: "search", answer: guide },
+    { action: "answer", source: "1", answer: "I've confirmed your appointment." },
+  );
+  const chat = conversation(true);
+  for (const message of ["Any news?", "When will the spare show up?", "Do you work on Saturdays?"]) {
+    const result = await chat.ask(message);
+    assert.equal(result.reason, "Unanswered question");
+    assert.doesNotMatch(result.reply, /confirmed|\.md/);
+  }
+  assert.equal(chat.calls(), 4);
+  assert.equal(chat.visits(), 0);
+});
+
+test("a vague symptom can be clarified and lead to a repair offer without booking automatically", async (t) => {
+  const prompts = model(
+    t,
+    { action: "clarify", answer: "Which appliance is making that noise?" },
+    {
+      action: "repair_help",
+      source: "1",
+      answer: "I can’t diagnose that rattling in your refrigerator here.",
+    },
+  );
+  const chat = conversation(true);
+  assert.match((await chat.ask("Something rattles all night")).reply, /which appliance/i);
+  const offer = await chat.ask("The fridge rattles");
+  assert.match(prompts[1], /Something rattles all night/);
+  assert.match(offer.reply, /rattling/);
+  assert.match(offer.reply, /› Book a repair/);
+  assert.equal(offer.draft, undefined);
+  assert.equal(offer.booked, false);
+  assert.equal((await chat.ask("Book a repair visit")).draft?.appliance, "refrigerator");
+  assert.deepEqual(chat.handoffs, []);
+  assert.equal(chat.calls(), 2);
+});
+
+test("prices come from retrieved text and unsupported amounts are withheld", async (t) => {
+  model(
+    t,
+    { action: "answer", source: "1", answer: "A diagnostic visit costs $79." },
+    { action: "answer", source: "1", answer: "A diagnostic visit costs $99." },
+  );
+  const chat = conversation(true);
+  const question = "How much is a visit?";
+  const first = await chat.ask(question);
+  assert.equal(first.source, price);
+  assert.equal(first.reply, "A diagnostic visit costs $79.");
+  const second = await chat.ask(question);
+  assert.equal(second.reason, "Unanswered question");
+  assert.doesNotMatch(second.reply, /99/);
+});
+
+test("off-topic model output never reaches the customer", async (t) => {
+  model(t, { action: "off_topic", answer: "Here is the forecast." });
+  const chat = conversation(true);
+  const response = await chat.ask("What will the weather be like next month?");
+  assert.match(response.reply, /appliance repairs/);
+  assert.doesNotMatch(response.reply, /forecast/);
+  assert.deepEqual(chat.handoffs, []);
 });
