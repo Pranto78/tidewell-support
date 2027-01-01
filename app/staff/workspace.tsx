@@ -4,12 +4,13 @@ import {
   startTransition,
   useOptimistic,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
   type FormEvent,
 } from "react";
-import Link, { useLinkStatus } from "next/link";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownWideNarrow,
@@ -54,10 +55,8 @@ const time = (value: Date | string) =>
   });
 const label = (row: Entry) => row.customer?.name || "Guest " + row.id.slice(0, 6).toUpperCase();
 
-function Pending() {
-  const { pending } = useLinkStatus();
-  return pending ? <LoaderCircle size={16} className="spinning" /> : null;
-}
+const itemId = (row: Entry) => row.visit || row.id;
+const itemHref = (tab: Tab, row: Entry) => "/staff?tab=" + tab + "&item=" + itemId(row);
 
 function ReplyBox({ chat, onSent }: { chat: string; onSent: () => void }) {
   const [body, setBody] = useState("");
@@ -123,22 +122,30 @@ function Details({
   onClose,
 }: {
   current: Entry;
-  transcript: DashboardProps["transcript"];
+  transcript?: DashboardProps["transcript"];
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
     return () => el.close();
   }, []);
+  async function dismiss() {
+    const el = dialog.current;
+    if (!el || !panel.current || el.dataset.closing) return;
+    el.dataset.closing = "true";
+    // Let the panel slide out before unmounting, even if the transcript is still loading.
+    await Promise.allSettled(panel.current.getAnimations().map((animation) => animation.finished));
+    if (el.open) onClose();
+  }
   const job = current.customer;
   const router = useRouter();
   const handoff = !!current.reason;
-  const end = useRef<HTMLDivElement>(null);
-  const count = transcript.length;
-  useEffect(() => {
-    if (handoff) end.current?.scrollIntoView({ block: "end" });
+  const count = transcript?.length;
+  useLayoutEffect(() => {
+    if (handoff && panel.current) panel.current.scrollTop = panel.current.scrollHeight;
   }, [handoff, count]);
 
   return (
@@ -148,19 +155,19 @@ function Details({
       aria-labelledby="thread-title"
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        void dismiss();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) void dismiss();
       }}
     >
-      <div>
+      <div ref={panel}>
         <div className={css.threadHead}>
           <div>
             <small>Conversation · {current.id.slice(0, 6)}</small>
             <h2 id="thread-title">{label(current)}</h2>
           </div>
-          <button aria-label="Close conversation" className={css.icon} onClick={onClose}>
+          <button aria-label="Close conversation" className={css.icon} onClick={dismiss}>
             <X size={19} />
           </button>
         </div>
@@ -192,7 +199,14 @@ function Details({
               <b>Technician · {current.technician}</b>
             </div>
           )}
-          {transcript.map((m) => (
+          {!transcript && (
+            <div className={css.threadLoading} role="status" aria-label="Loading conversation">
+              <span className="ghost" />
+              <span className="ghost" />
+              <span className="ghost" />
+            </div>
+          )}
+          {transcript?.map((m) => (
             <article key={m.id} data-role={m.role}>
               <div>
                 {m.role === "user" ? (
@@ -210,14 +224,23 @@ function Details({
             </article>
           ))}
         </div>
-        {handoff && <ReplyBox chat={current.id} onSent={() => router.refresh()} />}
-        <div ref={end} />
+        {handoff && transcript && <ReplyBox chat={current.id} onSent={() => router.refresh()} />}
       </div>
     </dialog>
   );
 }
 
-function Records({ list, active, navigate }: { list: Entry[]; active: Tab; navigate: (tab: Tab) => void }) {
+function Records({
+  list,
+  active,
+  navigate,
+  open,
+}: {
+  list: Entry[];
+  active: Tab;
+  navigate: (tab: Tab) => void;
+  open: (row: Entry) => void;
+}) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [reverse, setReverse] = useState(false);
@@ -358,8 +381,12 @@ function Records({ list, active, navigate }: { list: Entry[]; active: Tab; navig
                 data-cancelled={booking && r.status === "Cancelled"}
                 prefetch={false}
                 scroll={false}
-                key={r.visit || r.id}
-                href={"/staff?tab=" + active + "&item=" + (r.visit || r.id)}
+                key={itemId(r)}
+                href={itemHref(active, r)}
+                onNavigate={(event) => {
+                  event.preventDefault();
+                  open(r);
+                }}
               >
                 <span>
                   <span className={css.guest}>
@@ -405,7 +432,6 @@ function Records({ list, active, navigate }: { list: Entry[]; active: Tab; navig
                   </>
                 )}
                 <span>
-                  <Pending />
                   <ChevronRight size={16} />
                 </span>
               </Link>
@@ -482,6 +508,14 @@ export default function Workspace(props: DashboardProps & { initial?: boolean })
   const router = useRouter();
   const [refreshing, refresh] = useTransition();
   const [view, show] = useOptimistic(active);
+  const [drawer, setDrawer] = useOptimistic(selected);
+  function changeDrawer(row?: Entry) {
+    startTransition(() => {
+      setDrawer(row);
+      if (row) router.push(itemHref(active, row), { scroll: false });
+      else router.replace(href(active), { scroll: false });
+    });
+  }
   const loading = props.initial || view !== active;
   function navigate(tab: Tab) {
     if (tab === view && !selected) return;
@@ -657,17 +691,18 @@ export default function Workspace(props: DashboardProps & { initial?: boolean })
               {props.config ? (
                 <AIConfig key={refreshed} config={props.config} />
               ) : (
-                <Records list={list} active={active} navigate={navigate} />
+                <Records list={list} active={active} navigate={navigate} open={changeDrawer} />
               )}
             </>
           )}
         </div>
       </div>
-      {selected && !loading && (
+      {drawer && !loading && (
         <Details
-          current={selected}
-          transcript={transcript}
-          onClose={() => router.replace(href(active), { scroll: false })}
+          key={itemId(drawer)}
+          current={drawer}
+          transcript={selected && itemId(drawer) === itemId(selected) ? transcript : undefined}
+          onClose={() => changeDrawer()}
         />
       )}
     </main>

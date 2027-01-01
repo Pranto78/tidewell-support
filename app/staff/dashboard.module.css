@@ -608,8 +608,9 @@
   justify-content: flex-end;
   color: #81938c;
 }
-.row > span:last-child:has(svg + svg) svg:last-child {
-  display: none;
+.row:active {
+  transform: none;
+  background-color: #eaf6f1;
 }
 .guest {
   background: #e9f4ef;
@@ -670,29 +671,63 @@
 .drawer {
   border: none;
   outline: none;
-  background: white;
+  background: transparent;
   color: inherit;
-  margin: 0 0 0 auto;
+  margin: 0;
   height: 100dvh;
   max-height: 100dvh;
-  width: min(100%, 520px);
+  width: 100%;
   max-width: 100%;
+  overflow: hidden;
+  overscroll-behavior: contain;
   padding: 0;
-  box-shadow: -16px 0 48px #15393215;
-  animation: slideIn 0.34s var(--curve);
 }
 .drawer::backdrop {
   background: #0d282d5e;
-  backdrop-filter: blur(3px);
-}
-@keyframes slideIn {
-  from {
-    transform: translateX(90%);
-    opacity: 0.5;
-  }
+  opacity: 1;
+  transition: opacity 180ms ease;
 }
 .drawer > div {
-  min-height: 100%;
+  margin-left: auto;
+  width: min(100%, 520px);
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: white;
+  box-shadow: -16px 0 48px #15393215;
+  transform: translateX(0);
+  transition: transform 250ms var(--curve);
+}
+.drawer[data-closing] > div {
+  transform: translateX(100%);
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.8, 0.4);
+}
+.drawer[data-closing]::backdrop {
+  opacity: 0;
+}
+@starting-style {
+  .drawer[open] > div {
+    transform: translateX(100%);
+  }
+  .drawer[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer::backdrop {
+    transition: none;
+  }
+}
+.threadLoading {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0;
+}
+.threadLoading span:first-child {
+  width: 35%;
+}
+.threadLoading span:last-child {
+  width: 70%;
 }
 .threadHead {
   padding: 24px;
