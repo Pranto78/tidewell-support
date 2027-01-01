@@ -17,7 +17,12 @@ const hints: Record<string, string> = {
   "company/service-areas.md":
     "zone area neighbourhood coverage travel Pinecrest Harlow Eastgate Fenwick Marlow Harbor Dunmore Ashby",
   "company/holiday-closures.md": "holidays christmas closures",
-  "operations/booking-guide.md": "book schedule appointment availability windows arrival",
+  "operations/booking-guide.md":
+    "book schedule appointment availability windows arrival weekend saturday sunday weekdays morning afternoon evening",
+  "operations/emergency-and-safety.md":
+    "shock shocked zap zapped tingle tingling jolt electrocution sparking smoke burning gas leak",
+  "policies/complaints-and-escalation.md":
+    "complaint conduct behaviour misconduct rude drunk intoxicated yelled shouted threatened abusive damage",
   "operations/troubleshooting-tips.md": "troubleshoot check power clogged drain warm cooling",
   "pricing/price-list-march-2026.md": "price fee charge quote estimate labour diagnostic travel",
   "pricing/payment-methods.md": "pay payment card cash invoice deposit",
@@ -36,6 +41,10 @@ function terms(text: string) {
     text
       .toLowerCase()
       .replace(/\bwhat (?:do you (?:do|offer)|can you fix)\b/g, "services")
+      .replace(/\bweek[ -]?ends?\b/g, "weekend")
+      .replace(/\b(saturday|sunday|appointment|window|morning|afternoon|evening)s\b/g, "$1")
+      .replace(/\b(?:slots?|time slots?)\b/g, "window")
+      .replace(/\b(?:behaviou?r)\b/g, "behaviour")
       .replace(/\bhow much\b/g, "price")
       .replace(/\bwashers?\b/g, "washing machine")
       .replace(/\bfridges?\b/g, "refrigerator")
@@ -76,6 +85,8 @@ const output = z.object({
     "answer",
     "clarify",
     "handoff",
+    "electric_shock",
+    "conduct_complaint",
     "refund",
     "booking",
     "order",

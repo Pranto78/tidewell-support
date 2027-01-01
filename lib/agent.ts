@@ -94,6 +94,39 @@ const refundReview = {
   reason: "Refund review · Marta",
 };
 
+const electricalInjury = {
+  reply:
+    "That could be an electric shock. Please seek medical help now, even if it felt mild. " +
+    "If anyone is in immediate danger, call 911.\n" +
+    "Don’t touch or use the appliance again. If it’s already unplugged, leave it unplugged.",
+  reason: "Electrical injury",
+  source: safety,
+};
+
+const conductComplaint = {
+  reply:
+    "I’m sorry this happened during your visit. You deserve to feel safe and respected in your home.",
+  reason: "Complaint about technician conduct",
+  source: "policies/complaints-and-escalation.md",
+};
+
+// A customer may describe the sensation without knowing what caused it.
+function reportsShock(text: string) {
+  if (/\b(?:electric(?:al)?[- ](?:shock|tingl|jolt)|electrocut|zapped\b)/i.test(text))
+    return true;
+  const sensation =
+    /\b(?:shocks?(?! absorbers?)|shocked|shocking|zaps?|zapping|jolts?|tingl(?:e[sd]?|ing|y)|pins and needles)\b/i;
+  if (!sensation.test(text)) return false;
+  const contact = /\b(?:touch\w*|grab\w*|plug\w*|handle|door|metal|socket|electricity|hands?|fingers?)\b/i;
+  if (contact.test(text)) return true;
+  // A surprising price isn't an electrical incident.
+  if (/\b(?:price|bill|quote|cost|fee|invoice|estimate)\b/i.test(text) && !/\b(?:zap|tingl)/i.test(text))
+    return false;
+  const experience =
+    /\b(?:got|felt|gave me|gave us|getting|feel|was shocked|been shocked|(?:shock\w*|zap\w*) (?:me|us|my|our))\b/i;
+  return experience.test(text) || mentionsSupported(text);
+}
+
 export function immediate(text: string, previous?: string): Result | undefined {
   const urgent = emergency(text);
   if (wantsRefund(text, previous)) return urgent ? { ...urgent, reason: refundReview.reason } : refundReview;
@@ -108,12 +141,7 @@ function emergency(text: string): Result | undefined {
         "Leave the building now. Avoid switches and flames. From outside, call the gas emergency line or 911. We don’t repair gas appliances.",
       source: safety,
     };
-  if (/electric(?:al)? shock|(?:got|was|been) shocked|electrocut/i.test(text))
-    return {
-      reply: "If anyone was hurt, get medical help first. Keep the appliance unplugged.",
-      reason: "Electrical injury",
-      source: safety,
-    };
+  if (reportsShock(text)) return electricalInjury;
   if (/smoke|smoking|burning smell|smell.*burn|on fire|flames/i.test(text))
     return {
       reply:
@@ -130,7 +158,14 @@ function emergency(text: string): Result | undefined {
 
 function escalation(text: string): Result | undefined {
   if (
-    /injur|damag(?:ed|e) (?:to )?(?:our|my|the)|broke my|lawyer|legal action|sue you|\b(?:the press|news media|journalist)\b|complain|technician.*(?:rude|floor|scratch|behavio)|terrible service/i.test(
+    /\b(?:technicians?|techs?|engineers?|repairm[ae]n|repair (?:guy|person)|installer|worker|staff)\b/i.test(text) &&
+    /\b(?:drunk|intoxicated|drinking|under the influence|rude|aggressive|abusive|unprofessional|inappropriate|disrespectful|behaviou?r|misconduct|shout\w*|yell\w*|scream\w*|insult\w*|swore|swearing|threaten\w*|harass\w*)\b/i.test(text)
+  )
+    return /\b(?:drunk|intoxicated|under the influence|aggressive|threaten\w*|harass\w*)\b/i.test(text)
+      ? { ...conductComplaint, reply: conductComplaint.reply + " If you’re in immediate danger, call 911." }
+      : conductComplaint;
+  if (
+    /injur|damag(?:ed|e) (?:to )?(?:our|my|the)|broke my|lawyer|legal action|sue you|\b(?:the press|news media|journalist)\b|complain|technician.*(?:floor|scratch)|terrible service/i.test(
       text,
     )
   )
@@ -253,6 +288,12 @@ async function decide(
     (emailPattern.test(message) || contactPattern.test(message))
   )
     return { reply: "Thank you. Your contact details have been added for the office." };
+  // An ordinary "no power" reply would suggest trying another socket after a shock.
+  if (
+    history.some((turn) => turn.source === safety && /electric shock/i.test(turn.body)) &&
+    /\b(?:power|plug\w*|turn on|switch on|touch\w*|try|reset|test|safe|use it|keep using|start it|fix it myself)\b/i.test(message)
+  )
+    return { reply: electricalInjury.reply, source: safety };
   if (acknowledges(message) && !history.at(-1)?.body.includes("?"))
     return { ...state, reply: "Great! Is there anything else I can help with?" + menu };
   const findOrder = async () => ({
@@ -312,6 +353,13 @@ async function decide(
   }
   const quick = quickAnswer(message);
   if (quick) return quick;
+  if (
+    !state.draft &&
+    !state.offer &&
+    !recent.slice(-2).some(mentionsSupported) &&
+    /^(?:(?:it|this|something|(?:my |the )?(?:machine|appliance))(?:['’]s| is| has)? )?(?:broken?|not working|stopped working|won['’]?t (?:work|start|turn on)|doesn['’]?t work|no power|not cooling|not draining)[.!? ]*$/i.test(message)
+  )
+    return { reply: "Which appliance is giving you trouble?" };
   if (
     /^I (?:already )?(?:paid|was charged) \$?\d+(?:\.\d+)?(?: for (?:a |the |my )?(?:repair|visit))?[.! ]*$/i.test(
       message,
@@ -415,6 +463,8 @@ async function decide(
   try {
     const response = await answerWithDocs(client, message, history);
     const { action, answer, source, tokens } = response;
+    if (action === "electric_shock") return { ...electricalInjury, tokens };
+    if (action === "conduct_complaint") return { ...conductComplaint, tokens };
     if (action === "social")
       return { ...state, reply: "Happy to help! Let me know if you need anything else.", tokens };
     if (action === "off_topic" && unsure && /repair|fix|mend|service/i.test(message))
@@ -443,7 +493,11 @@ async function decide(
     if (action === "order") return { ...(await findOrder()), tokens };
     if (action === "clarify") return { reply: answer, draft: state.draft, tokens };
     if (action === "answer") return { reply: completeEstimate(answer), source, tokens };
-    return { reply: "That’s a question for our repair team.", reason: "Unanswered question", tokens };
+    return {
+      reply: "I don’t have enough information to give you a reliable answer.",
+      reason: "Unanswered question",
+      tokens,
+    };
   } catch {
     // Don't send every question to the office when the model is down. Offer what works without it.
     const about = repairQuestion(message);
@@ -548,13 +602,17 @@ export async function runTurn(pool: Pool, input: Input, browser?: string, chatId
         contact=COALESCE(excluded.contact,handoffs.contact),updated_at=now()`,
         [chat.id, reason, summary, contact],
       );
-      reply +=
-        "\nI’ve passed this to " +
-        (reason.startsWith("Refund") ? "the office for manager review" : "the office") +
-        ". They’ll reply here within one business day.\nUrgent? Call " +
-        office +
-        "." +
-        (contact ? "" : "\nFor a callback, send your name and phone number.");
+      const destination = reason.startsWith("Refund") ? "the office for manager review" : "the office";
+      const report = reason === conductComplaint.reason ? "your report about the technician" : "this";
+      reply += `\nI’ve passed ${report} to ${destination}. They’ll reply here within one business day.`;
+      if (source === safety)
+        reply += `\nFor repair follow-up, call ${office}. Don’t wait for our reply to get help.`;
+      else if (reason === conductComplaint.reason)
+        reply += `\nYou can also reach the office at ${office}.`;
+      else {
+        reply += `\nUrgent? Call ${office}.`;
+        if (!contact) reply += "\nFor a callback, send your name and phone number.";
+      }
     } else if (chat.state.waitingContact && contact && !input.details) {
       await client.query("UPDATE handoffs SET contact=$1,updated_at=now() WHERE chat=$2", [
         input.message.slice(0, 250),

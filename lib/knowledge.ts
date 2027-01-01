@@ -15,6 +15,19 @@ const topics = [
   { question: /^how much is a visit$/, ...visitPrice() },
   {
     question:
+      /^(?:(?:do|can|will|could) (?:you|your (?:technicians|team)) (?:do|work|visit|come(?: out)?|offer|make)(?: (?:repairs|visits|appointments|call[ -]?outs))? |(?:what|how) about |are you available )?(?:on |at |over )?(?:the )?(?:weekend|saturdays?|sundays?)(?: (?:visit|repair|appointment|slot|morning|afternoon|evening)s?)?$/,
+    source: "operations/booking-guide.md",
+    reply:
+      "We visit on Saturdays from 8 am to noon or noon to 4 pm, subject to availability. We don’t visit on Sundays.",
+  },
+  {
+    question:
+      /^(?:(?:are you open|can i call|is (?:your|the) office open) (?:on |at )?(?:the )?(?:weekends?|saturdays?|sundays?)|(?:what are (?:your )?)?(?:weekend|saturday|sunday) (?:office |opening )?hours)$/,
+    source: "company/about-tidewell.md",
+    reply: "The office is open on Saturdays from 9 am to 2 pm. We’re closed on Sundays and holidays.",
+  },
+  {
+    question:
       /\bwhat (?:details |information )?(?:do (?:i|you) |i |you )?need (?:to |for ).*\bbook(?:ing)?\b|\bbooking requirements\b/,
     source: "operations/booking-guide.md",
     reply:
@@ -53,6 +66,8 @@ export function quickAnswer(text: string) {
   const question = text
     .toLowerCase()
     .trim()
+    .replace(/\s+/g, " ")
+    .replace(/\bweek[ -]?ends?\b/g, "weekend")
     .replace(/[?!. ]+$/, "");
   const topic = topics.find((t) => t.question.test(question));
   return topic && { reply: topic.reply, source: topic.source };
