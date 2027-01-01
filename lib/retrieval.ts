@@ -3,7 +3,7 @@ import { configFromRow, readConfig, withFallback } from "./ai-config";
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { conversationPrompt, systemPrompt } from "./prompt";
-import { leaksInternal } from "./scope";
+import { hasRepairIntent, leaksInternal } from "./scope";
 
 type Document = { source: string; body: string };
 type Turn = { role: "user" | "assistant" | "staff"; body: string; source?: string };
@@ -101,6 +101,9 @@ const output = z.object({
   answer: z.string(),
 });
 const schema = z.toJSONSchema(output);
+const conversationSchema = z.toJSONSchema(
+  output.extend({ action: z.enum(["social", "off_topic"]), source: z.enum(["0"]) }),
+);
 
 // Check explicit prices and percentages against the actual retrieved text.
 function unsupportedAmount(answer: string, docs: Document[]) {
@@ -158,10 +161,6 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     temperature: 0,
     reasoning_effort: "low" as const,
     max_completion_tokens: 750,
-    response_format: {
-      type: "json_schema" as const,
-      json_schema: { name: "support_reply", strict: true, schema },
-    },
     messages: [
       ...safeHistory.slice(-4).map((t) => ({
         role: t.role === "user" ? ("user" as const) : ("assistant" as const),
@@ -171,7 +170,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     ],
   };
   const tokens = { input: 0, output: 0, calls: 0 };
-  async function generate(prompt: string, fresh = false) {
+  async function generate(prompt: string, { fresh = false, conversational = false } = {}) {
     const response = await withFallback(config, async (model, apiKey) => {
       const {
         rows: [budget],
@@ -182,6 +181,14 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       return groq.chat.completions.create({
         ...request,
         model,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "support_reply",
+            strict: true,
+            schema: conversational ? conversationSchema : schema,
+          },
+        },
         messages: [
           { role: "system", content: prompt },
           ...(fresh ? request.messages.slice(-1) : request.messages),
@@ -197,14 +204,14 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
   // A paraphrase can have no words in common with the right document. Allow one
   // more selection, strictly from the public rows already fetched for this turn.
   const remaining = library.filter((item) => !docs.some((doc) => doc.source === item.source));
-  let data = await generate(
-    casual
-      ? conversationPrompt
-      : systemPrompt(
+  let data = casual
+    ? await generate(conversationPrompt, { conversational: true })
+    : await generate(
+        systemPrompt(
           docs,
           remaining.map((doc) => doc.source),
         ),
-  );
+      );
   if (!casual && data?.action === "search") {
     const path = data.answer.trim();
     const requested = remaining.find((doc) => doc.source === path);
@@ -220,9 +227,30 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     (!result.answer.trim() || !redacted(message).toLowerCase().includes(result.answer.trim().toLowerCase()));
   if (!casual && incidentWithoutEvidence(data) && tokens.calls === 1) {
     docs = retrieve(library, message, "");
-    data = await generate(systemPrompt(docs), true);
+    data = await generate(systemPrompt(docs), { fresh: true });
   }
-  if (casual || data?.action === "social" || data?.action === "off_topic" || incidentWithoutEvidence(data)) {
+  // An unavailable service and an unrepairable item need different replies.
+  // Give the model one chance to address the requested activity on its own.
+  const wrongRepairRefusal = (result: typeof data) =>
+    !hasRepairIntent(message) &&
+    (result?.action === "unsupported" ||
+      ((result?.action === "off_topic" || result?.action === "social") &&
+        /\b(?:repair shop|something we repair|(?:don['’]?t|can['’]?t|cannot|do not) repair)\b/i.test(
+          result.answer,
+        )));
+  const missingScope = (result: typeof data) =>
+    result?.action === "off_topic" &&
+    !/\b(?:appliance\w*|repair\w*|orders?|visits?|booking\w*|tidewell)\b/i.test(result.answer);
+  const redirect = wrongRepairRefusal(data) || missingScope(data);
+  if (redirect && tokens.calls === 1)
+    data = await generate(conversationPrompt, { fresh: true, conversational: true });
+  if (
+    casual ||
+    redirect ||
+    data?.action === "social" ||
+    data?.action === "off_topic" ||
+    incidentWithoutEvidence(data)
+  ) {
     const reply = data?.answer.trim() ?? "";
     const conversational = data?.action === "social" || data?.action === "off_topic";
     const unsafe =
@@ -232,13 +260,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       /[\d$%@›\n]|https?:|\.md\b|\b(?:emergency|medical|shock|electrocut\w*|unplug\w*|password|phone|address|e-?mail|booked|scheduled|confirmed|cancelled|refunded|approved|handed over|passed this)\b/i.test(
         reply,
       );
-    if (
-      !data ||
-      !conversational ||
-      unsafe ||
-      (data.action === "off_topic" &&
-        !/\b(?:appliance\w*|repair\w*|orders?|visits?|booking\w*|tidewell)\b/i.test(reply))
-    )
+    if (!data || !conversational || wrongRepairRefusal(data) || unsafe || missingScope(data))
       return { action: "off_topic" as const, answer: "", source: "", tokens };
     return { action: data.action, answer: reply, source: "", tokens };
   }

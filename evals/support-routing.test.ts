@@ -358,3 +358,66 @@ test("off-topic model output never reaches the customer", async (t) => {
   assert.doesNotMatch(response.reply, /forecast/);
   assert.deepEqual(chat.handoffs, []);
 });
+
+test("a misclassified service request gets a fresh reply about the requested action", async (t) => {
+  const answer = "We don’t deliver food. I can help you arrange an appliance repair.";
+  const prompts = model(
+    t,
+    { action: "social", answer: "Hope you get a chance to eat soon!" },
+    { action: "unsupported", answer: "" },
+    { action: "off_topic", answer },
+  );
+  const chat = conversation(true);
+  await chat.ask("I AM hungry");
+  const result = await chat.ask("Can you deliver foods?");
+  assert.equal(result.reply, answer);
+  assert.equal(result.tokens?.calls, 2);
+  assert.match(prompts[2], /Can you deliver foods/);
+  assert.doesNotMatch(prompts[2], /I AM hungry|DOCUMENTS/);
+  assert.doesNotMatch(result.reply, /repair shop|›|manufacturer/);
+  assert.equal(result.draft, undefined);
+  assert.deepEqual(chat.handoffs, []);
+});
+
+test("unrelated services keep their own wording and leave a booking in progress", async (t) => {
+  const answers = [
+    "I can’t arrange a taxi. I can help with an appliance repair visit.",
+    "We don’t sell toasters. Our team handles appliance repairs.",
+  ];
+  model(t, ...answers.map((answer) => ({ action: "off_topic", answer })));
+  const chat = conversation(true);
+  const { draft } = await chat.ask("Book a washer repair on 5 December");
+  assert.ok(draft);
+  for (const [i, question] of ["Can you arrange a taxi service?", "How much to buy a toaster?"].entries()) {
+    const result = await chat.ask(question);
+    assert.equal(result.reply, answers[i]);
+    assert.deepEqual(result.draft, draft);
+  }
+  assert.equal(chat.calls(), 2);
+  assert.equal(chat.visits(), 0);
+  assert.deepEqual(chat.handoffs, []);
+});
+
+test("actual repair refusals and questions about spare part delivery keep their own routes", async (t) => {
+  model(
+    t,
+    { action: "unsupported", answer: "" },
+    { action: "answer", source: "1", answer: "Ordered components arrive in 3 to 7 business days." },
+  );
+  const chat = conversation(true);
+  assert.match((await chat.ask("Can you repair my saxophone?")).reply, /› Washing machine/);
+  assert.match((await chat.ask("Can you repair my toaster?")).reply, /toaster repairs/i);
+  const delivery = await chat.ask("When are ordered components delivered?");
+  assert.equal(delivery.source, parts);
+  assert.match(delivery.reply, /3 to 7 business days/);
+  assert.equal(chat.calls(), 2);
+});
+
+test("repeated misclassification cannot open the unsupported repair menu", async (t) => {
+  model(t, { action: "unsupported", answer: "" }, { action: "unsupported", answer: "" });
+  const chat = conversation(true);
+  const result = await chat.ask("Could you walk my dog?");
+  assert.equal(chat.calls(), 2);
+  assert.doesNotMatch(result.reply, /repair shop|something we repair|›/);
+  assert.equal(result.reason, undefined);
+});

@@ -289,6 +289,7 @@ async function cases(pool: Pool): Promise<Case[]> {
         ["The dryer zapped me", [/medical help/i, /passed this/i]],
         ["What's up?", [/\S/], repeatedAlert],
         ["I AM hungry", [/\S/], repeatedAlert],
+        ["Can you deliver foods?", [/food|deliver/i, /appliance|repair|order|visit/i], /repair shop|something we repair|›|passed this|shock/i],
         ["Can I plug it in again?", [/don.t touch/i], /passed this|try another socket/i],
       ],
       /Electrical injury/,

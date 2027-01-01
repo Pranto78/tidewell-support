@@ -8,8 +8,11 @@ const supported =
 // Household names that can only mean something we don't repair.
 const otherItems =
   /\b(?:(?:hair|blow|hand)[- ]?dryer|(?:hair |beard |hedge |grass )?trimmer|(?:electric )?shaver|razor|guitar|hair clipper|hair straightener|curling iron|(?:steam|clothes) iron|vacuum(?: cleaner)?|hoover|sewing machine|(?:coffee|espresso) (?:machine|maker)|kettle|toaster(?: oven)?|blender|juicer|(?:food|stand|hand) (?:processor|mixer)|air fryer|(?:rice|slow|pressure) cooker|television|tv|laptop|printer|smart\s?phone|iphone|camera|headphone|earbud|playstation|xbox|game console|air[- ]?condition(?:er|ing)|hvac|furnace|boiler|(?:water|space) heater|heat pump|ceiling fan|(?:de)?humidifier|air purifier|garbage disposal|range hood|lawn\s?mower|pressure washer|generator|garage door)s?\b/i;
-const repairTalk =
-  /\b(?:fix|repair|mend|servic|broke|damaged|not working|stop(?:s|ped)? working|won['’]?t|doesn['’]?t|isn['’]?t|problem|issue|trouble|look at|help with|book|handle|cover|how much|price|cost)/i;
+// An unfamiliar noun alone doesn't mean the customer wants something fixed.
+export const hasRepairIntent = (text: string) =>
+  /\b(?:fix(?:ed|ing)?|repair(?:s|ed|ing)?|mend(?:ed|ing)?|servic(?:ing|ed)|service (?:my|our|the|an?)|broken?|damaged|faulty|malfunction\w*|not working|stop(?:s|ped)? working|won['’]?t (?:work|start|turn on)|doesn['’]?t work|book (?:a |an )?(?:visit|appointment))\b/i.test(
+    text,
+  );
 
 // These words turn up in ordinary messages too, such as "my phone is 555 0100", so the repair must be about them.
 const everyday = "(?:mobile |cell )?phone|computer|car|bike|bicycle|motorbike|scooter|truck|van|watch|toilet";
@@ -26,8 +29,8 @@ export function otherItem(text: string) {
   const everydayItem = text.match(repairOfEveryday);
   const item = everydayItem ? everydayItem[1] || everydayItem[2] : text.match(otherItems)?.[0];
   if (!item || supported.test(text.replace(item, ""))) return;
-  const alone = text.trim().split(/\s+/).length <= item.split(" ").length + 2;
-  if (!everydayItem && !alone && !repairTalk.test(text)) return;
+  const alone = /^(?:(?:my|our|the|an?)\s+)?[.?!\s]*$/i.test(text.trim().replace(item, ""));
+  if (!everydayItem && !alone && !hasRepairIntent(text)) return;
   return /^tvs?$/i.test(item) ? "TV" : item.toLowerCase().replace(/s$/, "");
 }
 

@@ -22,6 +22,7 @@ import {
   asksAreas,
   asksInternal,
   asksOverview,
+  hasRepairIntent,
   internalReply,
   mentionsSupported,
   notRepaired,
@@ -396,8 +397,11 @@ async function decide(
   const item = otherItem(message);
   if (item) return notRepaired(sorryItem(item));
   const decline = exclusion(message);
-  if (decline && /gas appliances|equipment/.test(decline)) return notRepaired("I’m sorry. " + decline);
-  if (decline)
+  if (decline && /gas appliances/.test(decline)) return notRepaired("I’m sorry. " + decline);
+  if (decline && /equipment/.test(decline)) {
+    if (hasRepairIntent(message) || mentionsSupported(message) || requestsVisit(message))
+      return notRepaired("I’m sorry. " + decline);
+  } else if (decline)
     return {
       reply: "I’m sorry. " + decline,
       source: /dunmore|ashby/i.test(message)
@@ -428,7 +432,7 @@ async function decide(
       reply: "We specialize in repairs. The office can confirm whether installation is available.",
       reason: "Unanswered question",
     };
-  const unsure = !state.draft && unknownItem(message);
+  const unsure = unknownItem(message);
   // A side question can mention the same appliance or time as the draft.
   // Only explicit requests and short form updates should change a booking.
   const questionAboutService =
@@ -441,7 +445,7 @@ async function decide(
       message,
     ) ||
       (areaPattern.test(message) && !/\b(?:cover|travel|price|cost|fee)/i.test(message)));
-  if (!questionAboutService && ((requestsVisit(message) && !unsure) || draftUpdate)) return startVisit();
+  if (!questionAboutService && !unsure && (requestsVisit(message) || draftUpdate)) return startVisit();
 
   // An acknowledged incident stays in the staff transcript and in the safety
   // checks above. Don't feed it back as a new issue on every subsequent turn.
@@ -495,8 +499,6 @@ async function decide(
       reply: answer + (state.draft?.confirm ? "\nYour visit still needs confirmation." : ""),
       tokens,
     };
-  if (action === "off_topic" && unsure && /repair|fix|mend|service/i.test(message))
-    return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
   if (action === "off_topic")
     return {
       ...state,
@@ -506,7 +508,7 @@ async function decide(
     };
   if (action === "refund") return { ...refundReview, tokens };
   if (action === "booking") {
-    if (!questionAboutService && (state.draft || requestsVisit(message)))
+    if (!questionAboutService && !unsure && (state.draft || requestsVisit(message)))
       return { ...(await startVisit()), tokens };
     return {
       ...state,
