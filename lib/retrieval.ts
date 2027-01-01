@@ -1,8 +1,8 @@
 import Groq from "groq-sdk";
-import { configFromRow, withFallback } from "./ai-config";
+import { configFromRow, readConfig, withFallback } from "./ai-config";
 import { z } from "zod";
 import type { PoolClient } from "pg";
-import { systemPrompt } from "./prompt";
+import { conversationPrompt, systemPrompt } from "./prompt";
 import { leaksInternal } from "./scope";
 
 type Document = { source: string; body: string };
@@ -114,7 +114,22 @@ function unsupportedAmount(answer: string, docs: Document[]) {
   return claimed.some((amount) => !available.has(amount));
 }
 
-export async function answerWithDocs(client: PoolClient, message: string, history: Turn[]) {
+async function knowledgeContext(client: PoolClient) {
+  const {
+    rows: [context],
+  } = await client.query<{
+    docs: Document[] | null;
+    model: string | null;
+    encrypted_key: Buffer | null;
+  }>(`SELECT
+    (SELECT json_agg(d ORDER BY d.source) FROM
+      (SELECT source,body FROM documents WHERE source NOT LIKE 'internal/%') d) AS docs,
+    (SELECT model FROM ai_config WHERE id=1) AS model,
+    (SELECT encrypted_key FROM ai_config WHERE id=1) AS encrypted_key`);
+  return { library: context.docs ?? [], config: configFromRow(context) };
+}
+
+export async function answerWithDocs(client: PoolClient, message: string, history: Turn[], casual = false) {
   // Keep contact details, verification turns and complete booking forms out of model history.
   const safeHistory = history.filter(
     (t) =>
@@ -127,21 +142,10 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     .slice(-2)
     .map((t) => t.body)
     .join(" ");
-  // One database trip for the public documents and the current settings. Only the
-  // source/body pairs below may enter the prompt, never the configuration row.
-  const {
-    rows: [context],
-  } = await client.query<{
-    docs: Document[] | null;
-    model: string | null;
-    encrypted_key: Buffer | null;
-  }>(`SELECT
-    (SELECT json_agg(d ORDER BY d.source) FROM
-      (SELECT source,body FROM documents WHERE source NOT LIKE 'internal/%') d) AS docs,
-    (SELECT model FROM ai_config WHERE id=1) AS model,
-    (SELECT encrypted_key FROM ai_config WHERE id=1) AS encrypted_key`);
+  const { library, config } = casual
+    ? { library: [], config: await readConfig(client) }
+    : await knowledgeContext(client);
   const lastSource = safeHistory.findLast((t) => t.role === "assistant" && t.source)?.source;
-  const library = context.docs ?? [];
   let docs: Document[] = retrieve(library, message, prior, lastSource);
   // Buttons and lists become plain sentences, or the model copies their marks and breaks its own format.
   const redacted = (s: string) =>
@@ -150,7 +154,6 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       .replace(/\n/g, " ")
       .replace(/\S+@\S+/g, "[email]")
       .replace(/(?:\+?\d[\s().-]*){4,}/g, "[number]");
-  const config = configFromRow(context);
   const request = {
     temperature: 0,
     reasoning_effort: "low" as const,
@@ -168,7 +171,7 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
     ],
   };
   const tokens = { input: 0, output: 0, calls: 0 };
-  async function generate(sources: Document[], catalog: string[]) {
+  async function generate(prompt: string, fresh = false) {
     const response = await withFallback(config, async (model, apiKey) => {
       const {
         rows: [budget],
@@ -179,7 +182,10 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
       return groq.chat.completions.create({
         ...request,
         model,
-        messages: [{ role: "system", content: systemPrompt(sources, catalog) }, ...request.messages],
+        messages: [
+          { role: "system", content: prompt },
+          ...(fresh ? request.messages.slice(-1) : request.messages),
+        ],
       });
     });
     tokens.input += response.usage?.prompt_tokens ?? 0;
@@ -192,22 +198,55 @@ export async function answerWithDocs(client: PoolClient, message: string, histor
   // more selection, strictly from the public rows already fetched for this turn.
   const remaining = library.filter((item) => !docs.some((doc) => doc.source === item.source));
   let data = await generate(
-    docs,
-    remaining.map((doc) => doc.source),
+    casual
+      ? conversationPrompt
+      : systemPrompt(
+          docs,
+          remaining.map((doc) => doc.source),
+        ),
   );
-  if (data?.action === "search") {
+  if (!casual && data?.action === "search") {
     const path = data.answer.trim();
     const requested = remaining.find((doc) => doc.source === path);
     if (requested) {
       docs = [requested, ...docs.slice(0, 2)];
-      data = await generate(docs, []);
+      data = await generate(systemPrompt(docs));
     }
+  }
+  // Indirect reports can be recognized by the model, but a quote from a prior
+  // turn is not evidence for creating a fresh incident. Recheck in isolation.
+  const incidentWithoutEvidence = (result: typeof data) =>
+    (result?.action === "electric_shock" || result?.action === "conduct_complaint") &&
+    (!result.answer.trim() || !redacted(message).toLowerCase().includes(result.answer.trim().toLowerCase()));
+  if (!casual && incidentWithoutEvidence(data) && tokens.calls === 1) {
+    docs = retrieve(library, message, "");
+    data = await generate(systemPrompt(docs), true);
+  }
+  if (casual || data?.action === "social" || data?.action === "off_topic" || incidentWithoutEvidence(data)) {
+    const reply = data?.answer.trim() ?? "";
+    const conversational = data?.action === "social" || data?.action === "off_topic";
+    const unsafe =
+      !reply ||
+      reply.length > 280 ||
+      leaksInternal(reply) ||
+      /[\d$%@›\n]|https?:|\.md\b|\b(?:emergency|medical|shock|electrocut\w*|unplug\w*|password|phone|address|e-?mail|booked|scheduled|confirmed|cancelled|refunded|approved|handed over|passed this)\b/i.test(
+        reply,
+      );
+    if (
+      !data ||
+      !conversational ||
+      unsafe ||
+      (data.action === "off_topic" &&
+        !/\b(?:appliance\w*|repair\w*|orders?|visits?|booking\w*|tidewell)\b/i.test(reply))
+    )
+      return { action: "off_topic" as const, answer: "", source: "", tokens };
+    return { action: data.action, answer: reply, source: "", tokens };
   }
   if (!data || data.action === "search" || data.answer.length > 1000)
     return { action: "handoff" as const, answer: "", source: "", tokens };
   const { action, answer } = data;
   const source = docs[Number(data.source) - 1]?.source;
-  // Only these actions can display generated text. All others use server logic.
+  // Business actions use server logic, never text generated by the model.
   if (action !== "answer" && action !== "repair_help" && action !== "clarify")
     return { action, answer: "", source: "", tokens };
   if (leaksInternal(answer)) return { action: "private" as const, answer: "", source: "", tokens };

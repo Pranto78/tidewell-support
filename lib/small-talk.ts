@@ -1,6 +1,4 @@
-import { buttons, menu } from "./choices";
-
-// A message is small talk only when nothing is left after its polite words. "Thanks, how much is a visit?" is not.
+// Route purely conversational messages without forcing a template or a document lookup.
 const only = (text: string, words: string) => {
   const allowed = new Set(words.split(" "));
   return text.split(" ").every((word) => allowed.has(word));
@@ -18,14 +16,14 @@ const requests = "can could would you help me need some want assistance with som
 export const greeting =
   /^(?:hi+|he+l+o+w?|hey+|hiya|greetings|hola|namaste|good (?:morning|afternoon|evening|day)|(?:as)?salaa?mu?(?: ?u?alaikum)?|👋)(?=$|[\s,.!?👋])/iu;
 
-export function smallTalk(text: string) {
+export function isSmallTalk(text: string) {
   const words = text
     .toLowerCase()
     .replace(/['’]/g, "")
     .replace(/[^\p{L}\s]/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
-  if (!words) return /👋/u.test(text) ? welcome : undefined;
+  if (!words) return /👋/u.test(text);
   const thanked = /\b(?:thank\w*|thanx|thnx|thx|tnx|tysm|ty|cheers|appreciated?|grateful)\b/.test(words);
   if (
     /\b(?:bye+|goodbye|good night|see you|take care|thats all|all good|nothing else|im done|have a (?:\w+ )?(?:day|night|evening|weekend))\b/.test(
@@ -33,32 +31,25 @@ export function smallTalk(text: string) {
     ) &&
     only(words, [polite, thanks, goodbyes].join(" "))
   )
-    return (thanked ? "You’re welcome!" : "Thanks for stopping by.") + " Have a good day!";
+    return true;
   // "No thanks" answers a question, so the chat handles it.
-  if (thanked && !/^no\b/.test(words) && only(words, [polite, thanks, "hi hello hey"].join(" ")))
-    return (
-      "You’re welcome! Is there anything else I can help with?" +
-      buttons(["Book a repair", "Order status", "That’s all"])
-    );
+  if (thanked && !/^no\b/.test(words) && only(words, [polite, thanks, "hi hello hey"].join(" "))) return true;
   if (
     /\bhow (?:are|r) (?:you|u)\b|\bhows it going\b/.test(words) &&
     only(words, polite + " hows " + greetings)
   )
-    return "Hi! I’m here and ready to help. What can I do for you today?" + menu;
+    return true;
   if (
     (greeting.test(text.trim()) || /^(?:yo|sup|whats up)\b/.test(words)) &&
     only(words, polite + " " + greetings)
   )
-    return welcome;
+    return true;
   const rest = text.trim().replace(greeting, "") === text.trim() ? words : words.replace(/^\S+ ?/, "");
-  if (
+  return (
     /^(?:what can you do|who are you)$/.test(rest) ||
     (/\b(?:help|assistance)\b/.test(rest) && only(rest, [polite, requests].join(" ")))
-  )
-    return "I’m Tidewell’s AI assistant. What would you like to do?" + menu;
+  );
 }
-
-const welcome = "Hi! Welcome to Tidewell Appliance Repair. How can I help you today?" + menu;
 
 /** A plain "ok" or "great". It ends a topic unless we just asked something. */
 export const acknowledges = (text: string) =>

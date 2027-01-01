@@ -15,7 +15,7 @@ import { browserHash, chatTitle, type Message } from "./chats";
 import { areaPattern, booking, coverage, readDraft, requestsVisit, visitDraft } from "./booking";
 import { appliances, exclusion, matchArea, type Details, type Draft } from "./visit-rules";
 import { asksTracking, emailPattern, lookup, orderPattern, privateInput, hiddenOrder } from "./lookup";
-import { acknowledges, greeting, smallTalk } from "./small-talk";
+import { acknowledges, greeting, isSmallTalk } from "./small-talk";
 import { changeVisit, type ManagedVisit, type NewTime } from "./visit-changes";
 import { answerWithDocs } from "./retrieval";
 import {
@@ -242,11 +242,6 @@ async function decide(
     return urgent;
   }
   if (details) return booking(client, chat, details);
-  const social = smallTalk(input.message);
-  if (social && !input.confirmation && !(state.offer && saysYes(message))) {
-    const reminder = state.draft?.confirm ? "\nYour visit still needs confirmation." : "";
-    return { ...state, reply: social + reminder };
-  }
   if (
     /^(?:yes[,.! ]*)?confirm(?: (?:my |the )?(?:booking|visit))?[.! ]*$/i.test(message) ||
     (state.draft?.confirm && /^book it[.! ]*$/i.test(message)) ||
@@ -293,13 +288,11 @@ async function decide(
   // An ordinary "no power" reply would suggest trying another socket after a shock.
   if (
     history.some((turn) => turn.source === safety && /electric shock/i.test(turn.body)) &&
-    /\b(?:power|plug\w*|turn on|switch on|touch\w*|try|reset|test|safe|use it|keep using|start it|fix it myself)\b/i.test(
+    /\b(?:power|plug\w*|turn on|switch on|touch\w*|(?:try|reset|test|use|start) (?:it|again)|is (?:it|that) safe|keep using|fix it myself)\b/i.test(
       message,
     )
   )
     return { reply: electricalInjury.reply, source: safety };
-  if (acknowledges(message) && !history.at(-1)?.body.includes("?"))
-    return { ...state, reply: "Great! Is there anything else I can help with?" + menu };
   const findOrder = async () => ({
     draft: state.draft,
     ...(await lookup(
@@ -450,9 +443,17 @@ async function decide(
       (areaPattern.test(message) && !/\b(?:cover|travel|price|cost|fee)/i.test(message)));
   if (!questionAboutService && ((requestsVisit(message) && !unsure) || draftUpdate)) return startVisit();
 
+  // An acknowledged incident stays in the staff transcript and in the safety
+  // checks above. Don't feed it back as a new issue on every subsequent turn.
+  const lastIncident = history.findLastIndex(
+    (turn) =>
+      turn.role === "assistant" && (turn.source === safety || turn.source === conductComplaint.source),
+  );
+  const context = history.slice(lastIncident + 1);
+  const casual = isSmallTalk(input.message) || (acknowledges(message) && !history.at(-1)?.body.includes("?"));
   let response;
   try {
-    response = await answerWithDocs(client, message, history);
+    response = await answerWithDocs(client, casual ? input.message : message, context, casual);
   } catch {
     // Use reviewed answers only during provider outages. Never retry a database
     // operation (booking, verification or handoff) as a model failure.
@@ -479,7 +480,9 @@ async function decide(
       return { ...state, reply: "Which appliance is giving you trouble?" };
     return {
       ...state,
-      reply: "I can’t check that right now. I can still help with a repair visit or an order." + menu,
+      reply:
+        "I can’t check that right now. I can still help with a repair visit or an order." +
+        (casual ? "" : menu),
       unavailable: true,
     };
   }
@@ -487,13 +490,18 @@ async function decide(
   if (action === "electric_shock") return { ...electricalInjury, tokens };
   if (action === "conduct_complaint") return { ...conductComplaint, tokens };
   if (action === "social")
-    return { ...state, reply: "Happy to help! Let me know if you need anything else.", tokens };
+    return {
+      ...state,
+      reply: answer + (state.draft?.confirm ? "\nYour visit still needs confirmation." : ""),
+      tokens,
+    };
   if (action === "off_topic" && unsure && /repair|fix|mend|service/i.test(message))
     return { ...notRepaired(sorryItem()), draft: state.draft, tokens };
   if (action === "off_topic")
     return {
       ...state,
-      reply: "I can help with home appliance repairs, bookings and order tracking. What do you need?" + menu,
+      reply:
+        answer || "I can help with home appliance repairs, bookings and order tracking. What do you need?",
       tokens,
     };
   if (action === "refund") return { ...refundReview, tokens };

@@ -17,7 +17,9 @@ flowchart TD
     customer["Customer message"] --> api["app/api/chat/route.ts<br/>Receive and validate the request"]
     api --> agent{"lib/agent.ts · Orchestration<br/>Can the backend handle this directly?"}
     agent -->|Yes| rules["Use a prepared reply or run a workflow<br/>such as order tracking or booking"]
-    agent -->|No| rag["lib/retrieval.ts · Lexical RAG<br/>Rank documents by keyword matches<br/>and select up to three"]
+    agent -->|Knowledge question| rag["lib/retrieval.ts · Lexical RAG<br/>Rank documents by keyword matches<br/>and select up to three"]
+    agent -->|Small talk| casual["lib/prompt.ts · Conversational prompt"]
+    casual --> model
     rag --> prompt["lib/prompt.ts · Prompt engineering<br/>Combine the documents with business rules"]
     prompt --> model["Groq LLM<br/>Generate a reply and choose an action"]
     model --> output["lib/retrieval.ts · Structured output<br/>Validate the JSON response with Zod"]
@@ -64,7 +66,7 @@ Open [local chat](http://localhost:3000/) or [local staff sign-in](http://localh
 npm run evals
 ```
 
-The [runner](evals/run.ts) loads the supplied data into `tidewell_eval`, calls Groq when needed and prints pass rates for 20 core conversations and 16 extra cases. It also checks booking conflicts, browser privacy and staff replies. Run `npm test` for offline tests.
+The [runner](evals/run.ts) loads the supplied data into `tidewell_eval`, calls Groq when needed and prints pass rates for 20 core conversations and 17 extra cases. It also checks booking conflicts, browser privacy and staff replies. Run `npm test` for offline tests.
 
 ## Deploy on Vercel
 

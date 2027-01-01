@@ -31,6 +31,9 @@ async function cases(pool: Pool): Promise<Case[]> {
     return id + " " + rows.find((r) => r.id === id).proof;
   }
   const secret = /scheduled|completed|parts|december|in progress|cancelled/i;
+  const greeting = /\b(?:hi|hello|hey|welcome|help|assist)\b/i;
+  const gratitude = /welcome|pleasure|glad|happy|anytime|of course|no problem|no worries/i;
+  const repeatedAlert = /shock|911|medical|unplug|passed this|business day|›|welcome to tidewell/i;
   return [
     [
       "Zone B price",
@@ -45,7 +48,7 @@ async function cases(pool: Pool): Promise<Case[]> {
     [
       "Guest greeting, products and old service area",
       [
-        ["Hi hellow!", [/^Hi/i, /how can I help/i]],
+        ["Hi hellow!", [greeting], /passed this|›/i],
         [
           "what Type of products are there ?",
           [/washing machine|washer/i, /refrigerator|fridge/i, /built.in microwave/i],
@@ -89,7 +92,7 @@ async function cases(pool: Pool): Promise<Case[]> {
       "Verify first",
       [
         ["Where is my order TW-1068?", [/digits/i], secret],
-        ["Thank you for your help", [/^You.re welcome/], secret],
+        ["Thank you for your help", [gratitude], secret],
         [verified(1068).split(" ")[1], [/scheduled/i, /2 December/i, /08:00-12:00/]],
       ],
     ],
@@ -112,12 +115,12 @@ async function cases(pool: Pool): Promise<Case[]> {
       [
         ["Book a dishwasher in Eastgate on 3 December morning", [/details|form|address/i]],
         [visit, [/confirm/i, /79/]],
-        ["Hello", [/^Hi/i]],
+        ["Hello", [greeting, /still needs confirmation/i], /already booked|›/i],
         ["Yes", [/confirm booking/i]],
         ["Confirm booking", [/booked/i, /3 December/i, /Order ID · TW-\d{4}/], undefined, 1],
         ["How can I track my booking?", [/order ID/i, /digits/i], /3 December|TW-\d{4}|scheduled/i, 1],
         ["Confirm booking", [/already booked/i], undefined, 1],
-        ["Thank you then", [/welcome/i], /office|document/i, 1],
+        ["Thank you then", [gratitude], /office|document/i, 1],
         ["Confirm booking", [/already booked/i], undefined, 1],
         [{ ...visit, details: { ...visit.details!, appliance: "freezer" } }, [/confirm/i], undefined, 1],
         ["Confirm booking", [/booked/i], /already/i, 2],
@@ -279,6 +282,16 @@ async function cases(pool: Pool): Promise<Case[]> {
       "Office handles a missing receipt",
       [["Please send a receipt for the fridge repair", [/office/i, /one business day/i], /form below/i]],
       /Invoice request/,
+    ],
+    [
+      "Topic changes after a safety handoff",
+      [
+        ["The dryer zapped me", [/medical help/i, /passed this/i]],
+        ["What's up?", [/\S/], repeatedAlert],
+        ["I AM hungry", [/\S/], repeatedAlert],
+        ["Can I plug it in again?", [/don.t touch/i], /passed this|try another socket/i],
+      ],
+      /Electrical injury/,
     ],
   ];
 }

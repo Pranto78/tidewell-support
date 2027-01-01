@@ -174,24 +174,58 @@ test("informal language retrieves the relevant policy even after a topic change"
 });
 
 test("model classifications use reviewed replies and never forward invented text", async (t) => {
-  process.env.GROQ_API_KEY = "offline-test";
-  let action = "";
-  t.mock.method(globalThis, "fetch", async () => {
-    const content = JSON.stringify({ action, source: "0", answer: "Invented advice" });
-    return Response.json({ choices: [{ message: { content } }] });
-  });
-  for (const [kind, reason] of [
-    ["conduct_complaint", "Complaint about technician conduct"],
-    ["electric_shock", "Electrical injury"],
-    ["handoff", "Unanswered question"],
+  model(
+    t,
+    { action: "conduct_complaint", answer: "made me feel intimidated" },
+    { action: "electric_shock", answer: "current ran up my arm" },
+    { action: "handoff", answer: "Invented advice" },
+  );
+  for (const [message, reason] of [
+    ["The person who came made me feel intimidated", "Complaint about technician conduct"],
+    ["A current ran up my arm from the oven", "Electrical injury"],
+    ["Something unexpected happened yesterday", "Unanswered question"],
   ]) {
-    action = kind;
     const chat = conversation(true);
-    const { reply } = await chat.ask("Something unexpected happened yesterday");
+    const { reply } = await chat.ask(message);
     assert.equal(chat.calls(), 1);
     assert.deepEqual(chat.handoffs, [reason]);
-    assert.doesNotMatch(reply, /invented|question for our repair team/i);
+    assert.doesNotMatch(
+      reply,
+      /invented|made me feel intimidated|current ran up my arm|question for our repair team/i,
+    );
   }
+});
+
+test("changing topic after an incident does not replay it or restart the welcome menu", async (t) => {
+  const casual = "Hey, I’m here! How’s your day going?";
+  const aside = "Sounds like a good time for a break. I’m here if you need help with an appliance.";
+  const prompts = model(t, { action: "social", answer: casual }, { action: "off_topic", answer: aside });
+  const chat = conversation(true);
+  await chat.ask("The dryer zapped me");
+  assert.equal((await chat.ask("what's up?")).reply, casual);
+  assert.equal((await chat.ask("I AM hungry")).reply, aside);
+  assert.doesNotMatch(prompts[0], /DOCUMENTS|electric_shock|zapped me|medical help/i);
+  assert.doesNotMatch(prompts[1], /zapped me|medical help|Document \d operations\/emergency/i);
+  assert.match(prompts[1], /How’s your day going/);
+  assert.deepEqual(chat.handoffs, ["Electrical injury"]);
+});
+
+test("an invented repeat incident is rechecked using the latest message alone", async (t) => {
+  const prompts = model(
+    t,
+    { action: "electric_shock", answer: "zapped me" },
+    { action: "social", answer: "Enjoy the sunshine!" },
+  );
+  const chat = conversation(true);
+  await chat.ask("The oven zapped me");
+  const aside = await chat.ask("The sun just came out");
+  assert.equal(aside.reply, "Enjoy the sunshine!");
+  assert.equal(prompts.length, 2);
+  assert.equal(aside.reason, undefined);
+  assert.deepEqual(chat.handoffs, ["Electrical injury"]);
+  const followUp = await chat.ask("Is it safe to plug it in?");
+  assert.match(followUp.reply, /don’t touch/i);
+  assert.equal(chat.handoffs.length, 1);
 });
 
 test("ordinary FAQs use the retrieved text and keep the original visit confirmation valid", async (t) => {
